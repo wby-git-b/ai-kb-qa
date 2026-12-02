@@ -119,8 +119,16 @@ export default function ChatPage() {
           const text = (message.parts ?? [])
             .map((p) => (p.type === 'text' ? p.text : ''))
             .join('');
+          const toolCount = (message.parts ?? []).filter((p) =>
+            p.type.startsWith('tool-'),
+          ).length;
           return (
             <div key={message.id} className={`msg ${message.role}`}>
+              {message.role === 'assistant' && toolCount > 0 && (
+                <div>
+                  <span className="badge gray">🔍 已检索知识库 ×{toolCount}</span>
+                </div>
+              )}
               {message.role === 'assistant'
                 ? renderWithCitations(text, sources, conv?.knowledgeBaseId ?? null)
                 : text}

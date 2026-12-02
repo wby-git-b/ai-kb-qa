@@ -53,7 +53,9 @@ npm run dev
 - **pgvector**:`vector(1536)` 列在 Prisma 中是 `Unsupported`,读写走原生 SQL(`::vector` 转换、camelCase 列名带双引号);HNSW 余弦索引启动时幂等创建
 - **LLM 可插拔**:接口 + DI/工厂封装;有 Key 走 OpenAI 兼容 `/chat/completions`(stream) + `/embeddings`,无 Key 走 Mock;向量 provider 可独立选型(`EMBEDDING_PROVIDER=mock`)——仅授权对话模型的网关可"真实对话 + mock 向量"混跑
 - **引用溯源**:分块携带 `[startOffset, endOffset)`,回答引用角标点击 → 原文查看器滚动定位 + 高亮
-- **工程细节**:Redis 缓存/限流(fail-open)、DTO 白名单校验、统一异常结构、多阶段 Docker 镜像、国内网络适配(`REGISTRY_PREFIX` 镜像前缀、`PRISMA_ENGINES_MIRROR` Prisma 引擎镜像)
+- **工具调用(agentic RAG)**:web 版在真实模型下由 LLM 通过 `search_knowledge` 工具**自主决定检索时机与过滤条件**(文件名/日期范围),多次检索后作答;Mock 模型自动降级为经典预检索
+- **评测驱动迭代**:`web/scripts/eval.ts` + 21 条黄金用例(固定文档 + 期望来源 + 关键词),输出检索命中率 hit@k 与回答关键词命中率,报告见 `web/eval/report.md`;CI 中作为兜底门槛
+- **工程细节**:Redis 缓存/限流(fail-open)、DTO 白名单校验、统一异常结构、多阶段 Docker 镜像、GitHub Actions 三流水线(单测/构建/评测)、国内网络适配(`REGISTRY_PREFIX` 镜像前缀、`PRISMA_ENGINES_MIRROR` Prisma 引擎镜像)
 
 ## 目录结构
 
@@ -61,10 +63,14 @@ npm run dev
 ├── web/                  # Next.js 全栈版（App Router + AI SDK）
 │   ├── app/              # 页面 + API Routes（chat/kb/documents/conversations/auth）
 │   ├── lib/              # rag(chunker/prompt/retriever/ingest) · llm · auth · redis · parse
+│   ├── scripts/          # 黄金评测集(fixtures) + eval 脚本
+│   ├── eval/report.md    # 评测报告（检索命中率/回答命中率）
+│   ├── Dockerfile        # 多阶段镜像
 │   └── prisma/           # schema（含溯源偏移量列）
 ├── src/                  # NestJS 工程版（auth/kb/rag/chat/llm/prisma/redis 模块）
 ├── prisma/               # 迁移 SQL（含 CREATE EXTENSION vector + HNSW）
 ├── test/                 # NestJS e2e（supertest，含 SSE 帧断言）
+├── .github/workflows/    # CI：单测 + 构建 + RAG 评测三流水线
 └── docker-compose.yml    # NestJS 版三容器编排
 ```
 

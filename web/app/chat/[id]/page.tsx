@@ -126,7 +126,7 @@ export default function ChatPage() {
             <div key={message.id} className={`msg ${message.role}`}>
               {message.role === 'assistant' && toolCount > 0 && (
                 <div>
-                  <span className="badge gray">🔍 已检索知识库 ×{toolCount}</span>
+                  <span className="badge gray">已检索知识库 ×{toolCount}</span>
                 </div>
               )}
               {message.role === 'assistant'

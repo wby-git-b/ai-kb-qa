@@ -91,8 +91,8 @@ export default function KbDetailPage() {
       const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
       setStatus(
         doc.status === 'READY'
-          ? `✓ ${doc.filename} 已入库：${doc.chunkCount} 个分块`
-          : `✗ 入库失败：${doc.errorMessage ?? doc.status}`,
+          ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
+          : `入库失败：${doc.errorMessage ?? doc.status}`,
       );
       setFile(null);
       setUrl('');

@@ -16,7 +16,7 @@ export default function TopBar({ email }: { email?: string | null }) {
 
   return (
     <header className="topbar">
-      <h1>📚 AI 知识库问答</h1>
+      <h1>AI 知识库问答</h1>
       <Link className={active('/kb')} href="/kb">知识库</Link>
       <Link className={active('/chat')} href="/chat">对话</Link>
       <div className="right">

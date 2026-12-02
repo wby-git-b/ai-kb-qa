@@ -1,0 +1,52 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+
+export default function RegisterPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? '注册失败');
+      return;
+    }
+    router.push('/kb');
+    router.refresh();
+  }
+
+  return (
+    <div className="wrap" style={{ maxWidth: 420 }}>
+      <form className="card" onSubmit={submit}>
+        <h2>注册</h2>
+        <label>邮箱</label>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label>密码（至少 8 位）</label>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label>昵称（可选）</label>
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <button disabled={busy}>{busy ? '提交中…' : '注册并登录'}</button>
+        {error && <div className="status err">{error}</div>}
+        <div className="hint">
+          已有账号？<Link href="/login">登录</Link>
+        </div>
+      </form>
+    </div>
+  );
+}

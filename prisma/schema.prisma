@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  name          String?
+  createdAt     DateTime       @default(now())
+  refreshTokens RefreshToken[]
+  knowledgeBases KnowledgeBase[]
+  conversations Conversation[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  // 只存 sha256(明文)，明文 refresh token 不落库
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model KnowledgeBase {
+  id          String     @id @default(uuid())
+  name        String
+  description String?
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documents   Document[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerId])
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Document {
+  id              String         @id @default(uuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase  @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  filename        String
+  mimeType        String
+  sizeBytes       Int
+  status          DocumentStatus @default(PENDING)
+  errorMessage    String?
+  chunkCount      Int            @default(0)
+  chunks          Chunk[]
+  createdAt       DateTime       @default(now())
+
+  @@index([knowledgeBaseId])
+}
+
+model Chunk {
+  id              String                      @id @default(uuid())
+  documentId      String
+  document        Document                    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // 冗余列：检索按知识库过滤，免 join
+  knowledgeBaseId String
+  chunkIndex      Int
+  content         String                      @db.Text
+  // pgvector 列：Prisma 无原生 vector 类型，用 Unsupported 透传；
+  // 读写走原生 SQL；维度 1536 必须与 EMBEDDING_DIM / embedding 模型输出一致；
+  // HNSW 索引由应用启动时以原生 SQL 创建
+  embedding       Unsupported("vector(1536)")?
+  createdAt       DateTime                    @default(now())
+
+  @@index([documentId])
+  @@index([knowledgeBaseId])
+}
+
+model Conversation {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 会话可绑定知识库做定向问答；不绑定则全量检索该用户的知识库
+  knowledgeBaseId String?
+  title           String    @default("新会话")
+  messages        Message[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+enum MessageRole {
+  user
+  assistant
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String       @db.Text
+  // 助手消息附带引用来源 [{chunkId, documentId, filename, score, snippet}]
+  sources        Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+}

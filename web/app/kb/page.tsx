@@ -1,0 +1,81 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/client';
+
+interface Kb {
+  id: string;
+  name: string;
+  description: string | null;
+  _count?: { documents: number };
+}
+
+export default function KbListPage() {
+  const router = useRouter();
+  const [kbs, setKbs] = useState<Kb[]>([]);
+  const [name, setName] = useState('');
+  const [status, setStatus] = useState('');
+
+  async function load() {
+    try {
+      setKbs(await api<Kb[]>('/kb'));
+    } catch (err) {
+      if ((err as Error).message.includes('未登录')) router.push('/login');
+      else setStatus((err as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function create() {
+    if (!name.trim()) return;
+    try {
+      await api('/kb', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      setName('');
+      await load();
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  }
+
+  return (
+    <div className="wrap">
+      <div className="card">
+        <h2>新建知识库</h2>
+        <div className="row">
+          <input
+            placeholder="名称，如：产品手册"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void create()}
+          />
+          <button className="inline" onClick={() => void create()}>创建</button>
+        </div>
+        {status && <div className="status err">{status}</div>}
+      </div>
+
+      <div className="card">
+        <h2>我的知识库（{kbs.length}）</h2>
+        {kbs.length === 0 && <div className="hint">还没有知识库，先创建一个。</div>}
+        {kbs.map((kb) => (
+          <Link key={kb.id} href={`/kb/${kb.id}`} className="list-item">
+            <div className="grow">
+              <div className="title">{kb.name}</div>
+              <div className="meta">{kb.description ?? '暂无描述'}</div>
+            </div>
+            <span className="badge">{kb._count?.documents ?? 0} 篇</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}

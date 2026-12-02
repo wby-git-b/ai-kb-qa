@@ -1,0 +1,184 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '@/lib/client';
+
+interface Chunk {
+  id: string;
+  chunkIndex: number;
+  content: string;
+  startOffset: number | null;
+  endOffset: number | null;
+}
+interface Doc {
+  id: string;
+  filename: string;
+  status: string;
+  chunkCount: number;
+  source: string;
+  sourceUrl: string | null;
+  errorMessage: string | null;
+  content?: string | null;
+  chunks?: Chunk[];
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  READY: '已入库',
+  PROCESSING: '入库中',
+  PENDING: '待处理',
+  FAILED: '失败',
+};
+
+export default function KbDetailPage() {
+  const { id: kbId } = useParams<{ id: string }>();
+  const router = useRouter();
+  const search = useSearchParams();
+  const activeChunkId = search.get('chunk');
+
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState('');
+  const [status, setStatus] = useState('');
+  const markRef = useRef<HTMLElement>(null);
+
+  const loadDocs = useCallback(async () => {
+    try {
+      setDocs(await api<Doc[]>(`/kb/${kbId}/documents`));
+    } catch (err) {
+      if ((err as Error).message.includes('未登录')) router.push('/login');
+    }
+  }, [kbId, router]);
+
+  useEffect(() => {
+    void loadDocs();
+  }, [loadDocs]);
+
+  // 引用跳转：带 ?doc=&chunk= 参数进来时自动打开并高亮
+  useEffect(() => {
+    const docId = search.get('doc');
+    if (docId) {
+      void openDoc(docId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  useEffect(() => {
+    markRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeChunkId, activeDoc]);
+
+  async function openDoc(docId: string) {
+    try {
+      const doc = await api<Doc>(`/kb/${kbId}/documents/${docId}`);
+      setActiveDoc(doc);
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  }
+
+  async function upload() {
+    if (!file && !url.trim()) {
+      setStatus('请选择文件或填写网页 URL');
+      return;
+    }
+    setStatus('解析入库中（分块 + 向量化）…');
+    try {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      if (url.trim()) form.append('url', url.trim());
+      const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+      setStatus(
+        doc.status === 'READY'
+          ? `✓ ${doc.filename} 已入库：${doc.chunkCount} 个分块`
+          : `✗ 入库失败：${doc.errorMessage ?? doc.status}`,
+      );
+      setFile(null);
+      setUrl('');
+      await loadDocs();
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  }
+
+  async function removeDoc(docId: string) {
+    if (!confirm('确认删除该文档？')) return;
+    await api(`/kb/${kbId}/documents/${docId}`, { method: 'DELETE' });
+    if (activeDoc?.id === docId) setActiveDoc(null);
+    await loadDocs();
+  }
+
+  function renderViewer() {
+    if (!activeDoc) {
+      return <div className="hint">← 选择文档查看原文；在对话页点击引用【n】也会跳转到这里并高亮对应段落。</div>;
+    }
+    const text = activeDoc.content ?? '（无原文内容）';
+    const active = activeDoc.chunks?.find((c) => c.id === activeChunkId);
+    if (!active || active.startOffset == null || active.endOffset == null) {
+      return <pre>{text}</pre>;
+    }
+    return (
+      <pre>
+        {text.slice(0, active.startOffset)}
+        <mark ref={markRef as React.RefObject<HTMLElement>}>
+          {text.slice(active.startOffset, active.endOffset)}
+        </mark>
+        {text.slice(active.endOffset)}
+      </pre>
+    );
+  }
+
+  return (
+    <div className="wrap">
+      <div className="card">
+        <h2>
+          <Link href="/kb">知识库</Link> / 文档管理
+        </h2>
+        <div className="row">
+          <input
+            type="file"
+            accept=".txt,.md,.pdf"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+        </div>
+        <label>或抓取网页正文</label>
+        <div className="row">
+          <input
+            placeholder="https://example.com/article"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button className="inline" onClick={() => void upload()}>上传并入库</button>
+        </div>
+        <div className="hint">支持 .txt / .md / .pdf（≤2MB）与网页 URL；入库后自动分块向量化。</div>
+        {status && <div className="status">{status}</div>}
+      </div>
+
+      <div className="doc-layout">
+        <div className="card">
+          <h2>文档列表（{docs.length}）</h2>
+          {docs.length === 0 && <div className="hint">还没有文档。</div>}
+          {docs.map((doc) => (
+            <div key={doc.id} className="list-item">
+              <div className="grow" style={{ cursor: 'pointer' }} onClick={() => void openDoc(doc.id)}>
+                <div className="title">{doc.filename}</div>
+                <div className="meta">
+                  {doc.chunkCount} 分块 ·{' '}
+                  <span className={`badge ${doc.status === 'READY' ? '' : 'gray'}`}>
+                    {STATUS_LABEL[doc.status] ?? doc.status}
+                  </span>
+                </div>
+              </div>
+              <button className="inline danger" onClick={() => void removeDoc(doc.id)}>删除</button>
+            </div>
+          ))}
+        </div>
+        <div className="viewer">
+          <h2 style={{ marginTop: 0 }}>{activeDoc ? `原文：${activeDoc.filename}` : '原文查看器'}</h2>
+          {renderViewer()}
+        </div>
+      </div>
+    </div>
+  );
+}

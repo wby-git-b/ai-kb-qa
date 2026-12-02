@@ -1,0 +1,122 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  name          String?
+  createdAt     DateTime       @default(now())
+  // Web 版用 cookie 会话；此表保留以兼容 NestJS 版（双版本共用一个本地库）
+  refreshTokens RefreshToken[]
+  knowledgeBases KnowledgeBase[]
+  conversations Conversation[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model KnowledgeBase {
+  id          String     @id @default(uuid())
+  name        String
+  description String?
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documents   Document[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([ownerId])
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Document {
+  id              String         @id @default(uuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase  @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  filename        String
+  mimeType        String
+  sizeBytes       Int
+  // 归一化原文（供原文查看器 + 引用高亮）
+  content         String?        @db.Text
+  // upload = 本地文件；url = 网页抓取
+  source          String         @default("upload")
+  sourceUrl       String?
+  status          DocumentStatus @default(PENDING)
+  errorMessage    String?
+  chunkCount      Int            @default(0)
+  chunks          Chunk[]
+  createdAt       DateTime       @default(now())
+
+  @@index([knowledgeBaseId])
+}
+
+model Chunk {
+  id              String                      @id @default(uuid())
+  documentId      String
+  document        Document                    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  knowledgeBaseId String
+  chunkIndex      Int
+  content         String                      @db.Text
+  // 引用溯源：该分块在原文（去 BOM/CRLF 归一后的文本）中的字符区间
+  startOffset     Int?
+  endOffset       Int?
+  // pgvector 列：读写走原生 SQL；维度 1536 与 EMBEDDING_DIM 一致
+  embedding       Unsupported("vector(1536)")?
+  createdAt       DateTime                    @default(now())
+
+  @@index([documentId])
+  @@index([knowledgeBaseId])
+}
+
+model Conversation {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  knowledgeBaseId String?
+  title           String    @default("新会话")
+  messages        Message[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+enum MessageRole {
+  user
+  assistant
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String       @db.Text
+  // 引用来源 [{chunkId, documentId, filename, score, snippet, startOffset, endOffset}]
+  sources        Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+}

@@ -18,6 +18,13 @@ export default function KbListPage() {
   const [kbs, setKbs] = useState<Kb[]>([]);
   const [name, setName] = useState('');
   const [status, setStatus] = useState('');
+  const [query, setQuery] = useState('');
+
+  const filtered = query.trim()
+    ? kbs.filter((kb) =>
+        `${kb.name} ${kb.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
+      )
+    : kbs;
 
   async function load() {
     try {
@@ -66,8 +73,19 @@ export default function KbListPage() {
 
       <div className="card">
         <h2>我的知识库（{kbs.length}）</h2>
+        {kbs.length > 3 && (
+          <input
+            placeholder="搜索名称或描述"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ marginBottom: 10 }}
+          />
+        )}
         {kbs.length === 0 && <div className="hint">还没有知识库，先创建一个。</div>}
-        {kbs.map((kb) => (
+        {kbs.length > 0 && filtered.length === 0 && (
+          <div className="hint">没有匹配「{query}」的知识库。</div>
+        )}
+        {filtered.map((kb) => (
           <Link key={kb.id} href={`/kb/${kb.id}`} className="list-item">
             <div className="grow">
               <div className="title">{kb.name}</div>

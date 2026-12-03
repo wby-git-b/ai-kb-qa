@@ -40,10 +40,15 @@ export default function TopBar({ email }: { email?: string | null }) {
   return (
     <header className="topbar">
       <h1><Link href="/" style={{ color: 'inherit' }}>AI 知识库问答</Link></h1>
-      <Link className={active('/kb')} href="/kb">知识库</Link>
-      <Link className={active('/chat')} href="/chat">对话</Link>
-      <Link className={active('/stats')} href="/stats">统计</Link>
-      <Link className={active('/settings')} href="/settings">设置</Link>
+      {/* 未登录不展示产品导航：受保护页会被路由守卫弹回，点了也是空跳 */}
+      {email && (
+        <>
+          <Link className={active('/kb')} href="/kb">知识库</Link>
+          <Link className={active('/chat')} href="/chat">对话</Link>
+          <Link className={active('/stats')} href="/stats">统计</Link>
+          <Link className={active('/settings')} href="/settings">设置</Link>
+        </>
+      )}
       <div className="right">
         <button
           className="inline secondary"
@@ -59,7 +64,10 @@ export default function TopBar({ email }: { email?: string | null }) {
             <button className="inline secondary" onClick={logout}>退出</button>
           </>
         ) : (
-          <Link href="/login">登录</Link>
+          <>
+            <Link href="/login">登录</Link>
+            <Link href="/register">注册</Link>
+          </>
         )}
       </div>
     </header>

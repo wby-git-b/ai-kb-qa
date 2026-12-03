@@ -31,6 +31,7 @@ export default function ChatListPage() {
   const [error, setError] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [query, setQuery] = useState('');
 
   async function load() {
     try {
@@ -46,6 +47,10 @@ export default function ChatListPage() {
       else setError(message);
     }
   }
+
+  const filtered = (convs ?? []).filter((conv) =>
+    conv.title.toLowerCase().includes(query.trim().toLowerCase()),
+  );
 
   useEffect(() => {
     void load();
@@ -117,9 +122,20 @@ export default function ChatListPage() {
 
       <div className="card">
         <h2>历史会话（{convs?.length ?? '…'}）</h2>
+        {(convs?.length ?? 0) > 5 && (
+          <input
+            placeholder="搜索会话标题"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ marginBottom: 10 }}
+          />
+        )}
         {!convs && <Skeleton lines={3} />}
         {convs?.length === 0 && <div className="hint">还没有会话，开始第一个吧。</div>}
-        {convs?.map((conv) => (
+        {convs && convs.length > 0 && filtered.length === 0 && (
+          <div className="hint">没有匹配「{query}」的会话。</div>
+        )}
+        {filtered.map((conv) => (
           <div key={conv.id} className="list-item">
             {renaming === conv.id ? (
               <div className="grow row">

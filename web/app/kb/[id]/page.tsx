@@ -66,6 +66,11 @@ export default function KbDetailPage() {
   // 权限未加载完 / 加载失败时不能按「只读」渲染，否则会把无权访问伪装成正常空库
   const [roleLoaded, setRoleLoaded] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [kbName, setKbName] = useState('');
+  const [kbDesc, setKbDesc] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
@@ -84,9 +89,13 @@ export default function KbDetailPage() {
 
   useEffect(() => {
     void loadMembers();
-    api<{ role: 'owner' | 'editor' | 'viewer' }>(`/kb/${kbId}`)
+    api<{ name: string; description: string | null; role: 'owner' | 'editor' | 'viewer' }>(
+      `/kb/${kbId}`,
+    )
       .then((kb) => {
         setRole(kb.role);
+        setKbName(kb.name);
+        setKbDesc(kb.description);
         setRoleLoaded(true);
         setAccessError(null);
       })
@@ -210,8 +219,44 @@ export default function KbDetailPage() {
     }
   }
 
-  async function removeDoc(docId: string) {
+  async function saveKbInfo() {
+    const name = editName.trim();
+    if (!name) {
+      toast('err', '名称不能为空');
+      return;
+    }
+    try {
+      await api(`/kb/${kbId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description: editDesc.trim() || undefined }),
+      });
+      setKbName(name);
+      setKbDesc(editDesc.trim() || null);
+      setEditing(false);
+      toast('ok', '知识库已更新');
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
+  }
+
+  async function removeKb() {
     const ok = await confirm({
+      title: '删除知识库',
+      body: `确认删除「${kbName}」？其中的文档、向量分块与共享成员会一并删除，不可恢复。`,
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/kb/${kbId}`, { method: 'DELETE' });
+      toast('ok', '知识库已删除');
+      router.push('/kb');
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
+  }
+
+  async function removeDoc(docId: string) {    const ok = await confirm({
       title: '删除文档',
       body: '确认删除该文档？其向量分块会一并清理，不可恢复。',
       danger: true,
@@ -317,12 +362,54 @@ export default function KbDetailPage() {
     <div className="wrap">
       <div className="card">
         <h2>
-          <Link href="/kb">知识库</Link> / 文档管理
+          <Link href="/kb">知识库</Link> / {kbName || '文档管理'}
           <span className="badge" style={{ marginLeft: 12 }}>{ROLE_LABEL[role]}</span>
           <Link className="inline secondary" style={{ marginLeft: 12 }} href={`/kb/${kbId}/playground`}>
             检索测试台
           </Link>
+          {role === 'owner' && !editing && (
+            <>
+              <button
+                className="inline secondary"
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  setEditName(kbName);
+                  setEditDesc(kbDesc ?? '');
+                  setEditing(true);
+                }}
+              >
+                改名
+              </button>
+              <button className="inline danger" style={{ marginLeft: 8 }} onClick={() => void removeKb()}>
+                删除
+              </button>
+            </>
+          )}
         </h2>
+        {editing && (
+          <div style={{ marginBottom: 12 }}>
+            <label htmlFor="kb-edit-name">名称</label>
+            <input
+              id="kb-edit-name"
+              value={editName}
+              maxLength={64}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+            <label htmlFor="kb-edit-desc">描述</label>
+            <input
+              id="kb-edit-desc"
+              value={editDesc}
+              maxLength={500}
+              placeholder="选填"
+              onChange={(e) => setEditDesc(e.target.value)}
+            />
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="inline" onClick={() => void saveKbInfo()}>保存</button>
+              <button className="inline secondary" onClick={() => setEditing(false)}>取消</button>
+            </div>
+          </div>
+        )}
+        {kbDesc && !editing && <div className="hint" style={{ marginTop: -6 }}>{kbDesc}</div>}
         {canWrite ? (
           <>
             <div

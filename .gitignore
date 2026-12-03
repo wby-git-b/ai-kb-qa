@@ -11,3 +11,4 @@ playwright-report/
 # 工具生成文件
 AGENTS.md
 .next/
+web/scripts/walkthrough.mjs

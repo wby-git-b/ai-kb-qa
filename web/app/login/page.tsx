@@ -34,10 +34,10 @@ export default function LoginPage() {
     <div className="wrap" style={{ maxWidth: 420 }}>
       <form className="card" onSubmit={submit}>
         <h2>登录</h2>
-        <label>邮箱</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} />
-        <label>密码</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label htmlFor="email">邮箱</label>
+        <input id="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label htmlFor="password">密码</label>
+        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <button disabled={busy}>{busy ? '登录中…' : '登录'}</button>
         {error && <div className="status err">{error}</div>}
         <div className="hint">

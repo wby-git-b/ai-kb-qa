@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { AppError, toPublicError } from '@ai-kb/core';
+import { incCounter, observeHistogram } from './metrics';
 
 export interface RequestMeta {
   requestId: string;
@@ -80,19 +81,28 @@ export function withRoute<A extends unknown[]>(
       route: label,
     };
     const started = Date.now();
+    const record = (status: number, ms: number) => {
+      // route 用声明的 label，标签基数有界
+      incCounter('http_requests_total', { route: label, status: String(status) }, 1, 'HTTP 请求总数');
+      observeHistogram('http_request_duration_ms', ms, { route: label }, undefined, 'HTTP 请求耗时');
+    };
     try {
       const res = await handler(meta, ...args);
       res.headers.set('x-request-id', meta.requestId);
+      const ms = Date.now() - started;
+      record(res.status, ms);
       logEvent('info', 'request_done', {
         requestId: meta.requestId,
         route: label,
         status: res.status,
-        ms: Date.now() - started,
+        ms,
       });
       return res;
     } catch (err) {
       const res = errorResponse(err, meta);
       res.headers.set('x-request-id', meta.requestId);
+      const ms = Date.now() - started;
+      record(res.status, ms);
       return res;
     }
   };

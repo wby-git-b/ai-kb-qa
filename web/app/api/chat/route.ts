@@ -21,6 +21,7 @@ import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
 import { assertSameOrigin, withRoute } from '@/lib/http';
 import { getModel } from '@/lib/llm';
+import { incCounter, observeHistogram } from '@/lib/metrics';
 import { acquireConcurrent, enforceNamed } from '@/lib/ratelimit';
 import { runPiAgent } from '@/lib/pi/agent';
 import { retrieve, type RetrieveFilters } from '@/lib/rag/retriever';
@@ -100,6 +101,9 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
 
   const stream = createUIMessageStream<ChatUIMessage>({
     execute: async ({ writer }) => {
+      const streamStarted = Date.now();
+      // 实际生效的引擎（pi 失败回退后按落地路径计）
+      let engine: 'pi' | 'agentic' | 'rag' = 'rag';
       try {
         // —— 引用收集器：三种引擎统一去重 + 全局编号【n】——
         const collector = new SourceRefCollector();
@@ -143,6 +147,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
               });
             }
             await persistAnswer(conversation.id, question, result.text, sources);
+            engine = 'pi';
             engineDone = true;
           } catch (err) {
             // 尚未吐字才允许回退内置引擎，避免两段回答拼接
@@ -156,6 +161,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
 
         if (!engineDone && useAgentic) {
           // ===== agentic：模型自主检索（可多次、带过滤条件）=====
+          engine = 'agentic';
           // 单轮工具结果预算：多次检索累计限长，防止上下文被撑爆
           const budget = new ToolResultBudget();
           const searchTool = tool({
@@ -255,6 +261,14 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           await persistAnswer(conversation.id, question, text, sources);
         }
       } finally {
+        observeHistogram(
+          'chat_stream_duration_ms',
+          Date.now() - streamStarted,
+          { engine },
+          undefined,
+          '问答流式生成耗时',
+        );
+        incCounter('chat_streams_total', { engine }, 1, '问答次数（按实际引擎分组）');
         await release();
       }
     },

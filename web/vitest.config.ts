@@ -15,6 +15,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.spec.ts'],
+    // 集成测试（连真实 PG/Redis）走 vitest.integration.config.ts
+    exclude: ['test/integration/**', 'node_modules/**'],
     reporters: ['default'],
   },
 });

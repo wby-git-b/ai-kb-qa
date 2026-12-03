@@ -74,7 +74,12 @@ function composeMockAnswer(options: unknown): string {
   }
   const points = sources
     .map((s, i) => {
-      const first = s.content.split(/[。！？\n]/).filter(Boolean)[0] ?? s.content;
+      // 取第一句实质正文（跳过 # 标题等短碎片，否则引用「资料」只剩个标题）
+      const first =
+        s.content
+          .split(/[。！？\n]/)
+          .map((x) => x.replace(/^[#*\s]+/, '').trim())
+          .filter((x) => x.length >= 8)[0] ?? s.content;
       return `${i + 1}. 《${s.filename}》中提到：${first}。【${i + 1}】`;
     })
     .join('\n');

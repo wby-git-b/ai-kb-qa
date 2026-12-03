@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chunkText } from '@ai-kb/core';
 import { prisma } from '../db';
 import { getServiceConfig } from '../env';
+import { incCounter, observeHistogram } from '../metrics';
 import { embedTexts } from '../llm/embedding';
 
 /**
@@ -16,6 +17,7 @@ export async function ingestDocument(params: {
 }): Promise<void> {
   const { documentId, knowledgeBaseId, text } = params;
   const env = getServiceConfig();
+  const started = Date.now();
 
   try {
     await prisma.document.update({
@@ -55,7 +57,11 @@ export async function ingestDocument(params: {
         },
       }),
     ]);
+    observeHistogram('ingest_duration_ms', Date.now() - started, { status: 'READY' }, undefined, '文档入库耗时');
+    incCounter('ingest_total', { status: 'READY' }, 1, '文档入库次数（按结果分组）');
   } catch (err) {
+    observeHistogram('ingest_duration_ms', Date.now() - started, { status: 'FAILED' }, undefined, '文档入库耗时');
+    incCounter('ingest_total', { status: 'FAILED' }, 1, '文档入库次数（按结果分组）');
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[ingest] 文档 ${documentId} 入库失败: ${message}`);
     await prisma.document

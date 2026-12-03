@@ -71,3 +71,14 @@ export {
 } from './tool-budget';
 
 export { normalizeText } from './text';
+
+export {
+  citationsIn,
+  DEFAULT_GROUND_THRESHOLD,
+  lexicalOverlap,
+  scoreFaithfulness,
+  splitSentences,
+  type CitedSource,
+  type CitationCheck,
+  type FaithfulnessResult,
+} from './faithfulness';

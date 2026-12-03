@@ -22,7 +22,12 @@
     "prisma:migrate": "prisma migrate dev",
     "mcp:serve": "tsx mcp/server.ts",
     "mcp:smoke": "tsx scripts/mcp-smoke.ts",
-    "pi:smoke": "tsx scripts/pi-smoke.ts"
+    "pi:smoke": "tsx scripts/pi-smoke.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:all": "npm test && npm run test:integration",
+    "e2e:server": "next start -p 3100",
+    "test:e2e": "playwright test",
+    "eval:real": "tsx scripts/eval.ts --real"
   },
   "dependencies": {
     "@ai-kb/core": "*",
@@ -45,6 +50,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.15.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

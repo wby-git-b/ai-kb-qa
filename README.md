@@ -33,10 +33,12 @@ web/               ← Next.js 全栈
   lib/auth/*       cookie 会话：access/refresh 轮换 + 重放检测
   lib/rag/*        pgvector 检索 + 入库流水线
   lib/llm/*        对话 / 向量 provider（OpenAI 兼容 + Mock）
+  lib/metrics      进程内 Prometheus 指标（/api/health/metrics）
   lib/pi/*         可选：pi agent 引擎（多轮会话 + 工具白名单）
   mcp/             可选：MCP Server（只读检索能力对外）
   prisma/          schema + 迁移（含 pgvector 扩展与 HNSW 索引）
-  test/            Vitest 单测
+  test/            Vitest 单测 + integration/ 集成（真实 PG/Redis）
+  e2e/             Playwright 端到端（真浏览器用户旅程）
   scripts/eval.ts  RAG 黄金评测
 ```
 
@@ -59,8 +61,9 @@ web/               ← Next.js 全栈
 - **鉴权**：cookie 会话；access token 短期 + refresh token 轮换，**旧 token 重放即吊销该用户全部会话**，登出立即失效（服务端可吊销）
 - **安全基线**：配置缺失/弱密钥启动即失败；网页抓取做 SSRF 校验（拒绝内网/回环/链路本地/云元数据、逐跳校验重定向、响应体限流）；写请求校验同源；统一错误不泄露内部细节
 - **稳定性**：Redis 缓存与限流 fail-open；SSE 并发闸门；结构化日志 + requestId
+- **可观测性**：`/api/health/metrics` 暴露 Prometheus 指标（请求量/延迟、检索耗时与命中、入库成败、问答引擎分布），埋点集中在 `withRoute` 与 RAG 链路，标签基数有界
 - **数据一致性**：Prisma 迁移（`migrate deploy`），入库重试幂等（先清理旧分块）
-- **评测驱动**：22 条黄金用例，输出 `hit@k` 与回答关键词命中率，CI 中作为兜底门槛
+- **评测驱动**：22 条黄金用例，输出 `hit@k`、回答关键词命中率与**回答忠实度**（词面引用核对离线跑 + LLM 语义评审 0~2 打分）；`npm run eval:real` 做真实向量回归；CI 中命中率与忠实度双阈值兜底
 
 ## 快速开始
 
@@ -116,15 +119,31 @@ docker compose up -d postgres redis
 ```bash
 npm run dev            # 开发（自动先编译 core）
 npm run build          # 生产构建
-npm test               # Vitest 单测
+npm test               # Vitest 单测（纯逻辑，零外部依赖）
 npm run typecheck      # 类型检查
-npm run eval           # RAG 黄金评测（需 DB）
+npm run eval           # RAG 黄金评测：hit@k + 回答关键词 + 忠实度（词面离线；配 Key 追加 LLM 评审）
+npm run eval:real      # 真实向量回归（需 embeddings 授权的网关；不静默降级为 mock）
 npm run prisma:deploy  # 应用迁移
+
+# 测试三层（见下节）
+npm run test:integration --workspace web   # API 集成（需 docker compose up -d postgres redis）
+npm run test:all --workspace web           # 单测 + 集成
+npm run build && npm run test:e2e --workspace web   # E2E（Playwright，需先 build）
 
 # 可选：MCP Server（只读检索能力对外，stdio）
 KB_USER_EMAIL=you@example.com npm run mcp:serve --workspace web
 npm run mcp:smoke --workspace web   # MCP 冒烟
 ```
+
+## 测试
+
+| 层 | 命令 | 覆盖 | 依赖 |
+|---|---|---|---|
+| 单测 | `npm test` | core 纯逻辑（分块/提示词/限流/SSRF/会话签名等） | 无，秒级 |
+| 集成 | `npm run test:integration` | route handler 全链路：注册/登录/轮换/重放检测、KB 越权隔离、上传解析分块（偏移量还原原文）、pgvector 检索、SSE 问答与引用落库 | 真实 PG（`aikb_test`，自动建库迁移）+ Redis db1 |
+| E2E | `npm run test:e2e`（先 `npm run build`） | 真浏览器用户旅程：注册 → 建库 → 上传 → 流式提问 → 引用角标 → 跳原文高亮 → 历史回显；登录/登出/未登录拦截 | `next start` + PG + Redis |
+
+集成与 E2E 均固定 mock LLM + mock 向量，**离线可重复**，数据落在独立的 `aikb_test` 库，不影响开发库。CI 中三层各自成流水线，E2E 失败自动上传 trace 与截图。
 
 ## 接口
 
@@ -144,6 +163,7 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 | GET | `/api/health` | 依赖健康（异常 503） |
 | GET | `/api/health/live` | 存活探针 |
 | GET | `/api/health/ready` | 就绪探针（DB + pgvector + Redis） |
+| GET | `/api/health/metrics` | Prometheus 指标（文本格式） |
 
 错误统一为 `{ error, code, details? }`；5xx 只返回通用文案，细节进结构化日志。
 

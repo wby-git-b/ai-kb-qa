@@ -35,12 +35,12 @@ export default function RegisterPage() {
     <div className="wrap" style={{ maxWidth: 420 }}>
       <form className="card" onSubmit={submit}>
         <h2>注册</h2>
-        <label>邮箱</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} />
-        <label>密码（至少 8 位）</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <label>昵称（可选）</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <label htmlFor="email">邮箱</label>
+        <input id="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <label htmlFor="password">密码（至少 8 位）</label>
+        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label htmlFor="name">昵称（可选）</label>
+        <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
         <button disabled={busy}>{busy ? '提交中…' : '注册并登录'}</button>
         {error && <div className="status err">{error}</div>}
         <div className="hint">

@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { RetrievedChunk } from '@ai-kb/core';
 import { prisma } from '../db';
 import { getServiceConfig } from '../env';
+import { incCounter, observeHistogram } from '../metrics';
 import { embedQuery } from '../llm/embedding';
 
 interface ChunkRow {
@@ -32,6 +33,29 @@ export interface RetrieveFilters {
  * vector 列是 Unsupported 类型，读走原生 SQL；camelCase 列名必须带双引号。
  */
 export async function retrieve(
+  userId: string,
+  question: string,
+  options: RetrieveFilters = {},
+): Promise<RetrievedChunk[]> {
+  const started = Date.now();
+  try {
+    const chunks = await retrieveInner(userId, question, options);
+    observeHistogram('retrieval_duration_ms', Date.now() - started, {}, undefined, '向量检索耗时');
+    incCounter(
+      'retrieval_queries_total',
+      { hit: chunks.length > 0 ? 'true' : 'false' },
+      1,
+      '向量检索次数（按是否命中分组）',
+    );
+    return chunks;
+  } catch (err) {
+    observeHistogram('retrieval_duration_ms', Date.now() - started, {}, undefined, '向量检索耗时');
+    incCounter('retrieval_errors_total', {}, 1, '向量检索失败次数');
+    throw err;
+  }
+}
+
+async function retrieveInner(
   userId: string,
   question: string,
   options: RetrieveFilters = {},

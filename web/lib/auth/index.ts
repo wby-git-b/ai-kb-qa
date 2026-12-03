@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { NotFoundError, UnauthorizedError } from '@ai-kb/core';
+import { ForbiddenError, NotFoundError, UnauthorizedError } from '@ai-kb/core';
 import { prisma } from '../db';
 import { getEnv } from '../env';
 import {
@@ -121,11 +121,50 @@ export async function withAuth(
   return handler(user);
 }
 
-/** 校验知识库归属，越权与不存在统一按 404 处理（不泄露资源是否存在） */
-export async function requireKb(userId: string, kbId: string) {
+/** 知识库角色等级：owner > editor > viewer */
+export type KbRoleName = 'viewer' | 'editor' | 'owner';
+
+const ROLE_RANK: Record<KbRoleName, number> = { viewer: 1, editor: 2, owner: 3 };
+
+export interface KbAccess {
+  kb: { id: string; ownerId: string; name: string; description: string | null };
+  role: KbRoleName;
+}
+
+/**
+ * 校验知识库访问权（owner / 成员）：
+ * - 非成员与不存在统一 404（不泄露资源是否存在）
+ * - 成员但角色不足 403（此时存在性对本人已不是秘密，明示原因更有用）
+ */
+export async function requireKbAccess(
+  userId: string,
+  kbId: string,
+  min: KbRoleName = 'viewer',
+): Promise<KbAccess> {
   const kb = await prisma.knowledgeBase.findFirst({
-    where: { id: kbId, ownerId: userId },
+    where: { id: kbId },
+    include: { members: { where: { userId }, select: { role: true } } },
   });
   if (!kb) throw new NotFoundError('知识库不存在');
-  return kb;
+
+  const role: KbRoleName | null =
+    kb.ownerId === userId ? 'owner' : (kb.members[0]?.role ?? null);
+  if (!role) throw new NotFoundError('知识库不存在');
+
+  if (ROLE_RANK[role] < ROLE_RANK[min]) {
+    throw new ForbiddenError(
+      min === 'owner' ? '仅知识库所有者可执行该操作' : '当前角色无权限执行该操作',
+    );
+  }
+
+  return {
+    kb: { id: kb.id, ownerId: kb.ownerId, name: kb.name, description: kb.description },
+    role,
+  };
+}
+
+/** 校验知识库归属，越权与不存在统一按 404 处理（不泄露资源是否存在） */
+export async function requireKb(userId: string, kbId: string) {
+  const { kb } = await requireKbAccess(userId, kbId, 'viewer');
+  return prisma.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } });
 }

@@ -1,5 +1,5 @@
 import { BadRequestError, BlockedUrlError } from '@ai-kb/core';
-import { requireKb, requireUser } from '@/lib/auth';
+import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
@@ -45,7 +45,8 @@ export const POST = withRoute(
     const env = getServiceConfig();
     const user = await requireUser();
     const { id } = await params;
-    await requireKb(user.userId, id);
+    // 上传/入库属于写操作：editor 及以上
+    await requireKbAccess(user.userId, id, 'editor');
     await enforceNamed('kb:upload', user.userId, 'upload');
 
     const form = await req.formData();

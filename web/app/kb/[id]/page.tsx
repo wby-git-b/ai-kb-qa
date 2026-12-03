@@ -24,6 +24,19 @@ interface Doc {
   chunks?: Chunk[];
 }
 
+interface Member {
+  id: string;
+  role: 'owner' | 'viewer' | 'editor';
+  email: string;
+  name: string | null;
+}
+
+const ROLE_LABEL: Record<string, string> = {
+  owner: '所有者',
+  editor: '可编辑',
+  viewer: '只读',
+};
+
 const STATUS_LABEL: Record<string, string> = {
   READY: '已入库',
   PROCESSING: '入库中',
@@ -43,6 +56,29 @@ export default function KbDetailPage() {
   const [url, setUrl] = useState('');
   const [status, setStatus] = useState('');
   const markRef = useRef<HTMLElement>(null);
+  const [role, setRole] = useState<'owner' | 'editor' | 'viewer'>('viewer');
+  const [members, setMembers] = useState<Member[]>([]);
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
+  const canWrite = role === 'owner' || role === 'editor';
+
+  const loadMembers = useCallback(async () => {
+    try {
+      const data = await api<{ owner: Member | null; members: Member[] }>(
+        `/kb/${kbId}/members`,
+      );
+      setMembers([...(data.owner ? [data.owner] : []), ...data.members]);
+    } catch {
+      // 成员列表加载失败不阻塞文档管理
+    }
+  }, [kbId]);
+
+  useEffect(() => {
+    void loadMembers();
+    api<{ role: 'owner' | 'editor' | 'viewer' }>(`/kb/${kbId}`)
+      .then((kb) => setRole(kb.role))
+      .catch(() => undefined);
+  }, [kbId, loadMembers]);
 
   const loadDocs = useCallback(async () => {
     try {
@@ -109,6 +145,37 @@ export default function KbDetailPage() {
     await loadDocs();
   }
 
+  async function addMember() {
+    const email = memberEmail.trim();
+    if (!email) return;
+    try {
+      await api(`/kb/${kbId}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, role: memberRole }),
+      });
+      setMemberEmail('');
+      await loadMembers();
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  }
+
+  async function changeMemberRole(memberId: string, nextRole: 'viewer' | 'editor') {
+    await api(`/kb/${kbId}/members/${memberId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: nextRole }),
+    });
+    await loadMembers();
+  }
+
+  async function removeMember(memberId: string) {
+    if (!confirm('确认移除该成员？')) return;
+    await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
+    await loadMembers();
+  }
+
   function renderViewer() {
     if (!activeDoc) {
       return <div className="hint">← 选择文档查看原文；在对话页点击引用【n】也会跳转到这里并高亮对应段落。</div>;
@@ -134,24 +201,31 @@ export default function KbDetailPage() {
       <div className="card">
         <h2>
           <Link href="/kb">知识库</Link> / 文档管理
+          <span className="badge" style={{ marginLeft: 12 }}>{ROLE_LABEL[role]}</span>
         </h2>
-        <div className="row">
-          <input
-            type="file"
-            accept=".txt,.md,.pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </div>
-        <label>或抓取网页正文</label>
-        <div className="row">
-          <input
-            placeholder="https://example.com/article"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <button className="inline" onClick={() => void upload()}>上传并入库</button>
-        </div>
-        <div className="hint">支持 .txt / .md / .pdf（≤2MB）与网页 URL；入库后自动分块向量化。</div>
+        {canWrite ? (
+          <>
+            <div className="row">
+              <input
+                type="file"
+                accept=".txt,.md,.pdf"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+            <label>或抓取网页正文</label>
+            <div className="row">
+              <input
+                placeholder="https://example.com/article"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              <button className="inline" onClick={() => void upload()}>上传并入库</button>
+            </div>
+            <div className="hint">支持 .txt / .md / .pdf（≤2MB）与网页 URL；入库后自动分块向量化。</div>
+          </>
+        ) : (
+          <div className="hint">你以只读身份访问该知识库，可检索问答与查看原文，不能修改文档。</div>
+        )}
         {status && <div className="status">{status}</div>}
       </div>
 
@@ -170,7 +244,9 @@ export default function KbDetailPage() {
                   </span>
                 </div>
               </div>
-              <button className="inline danger" onClick={() => void removeDoc(doc.id)}>删除</button>
+              {canWrite && (
+                <button className="inline danger" onClick={() => void removeDoc(doc.id)}>删除</button>
+              )}
             </div>
           ))}
         </div>
@@ -178,6 +254,52 @@ export default function KbDetailPage() {
           <h2 style={{ marginTop: 0 }}>{activeDoc ? `原文：${activeDoc.filename}` : '原文查看器'}</h2>
           {renderViewer()}
         </div>
+      </div>
+
+      <div className="card">
+        <h2>成员（{members.length}）</h2>
+        {members.map((member) => (
+          <div key={member.id} className="list-item">
+            <div className="grow">
+              <div className="title">{member.name || member.email}</div>
+              <div className="meta">{member.email}</div>
+            </div>
+            {role === 'owner' && member.role !== 'owner' ? (
+              <>
+                <select
+                  value={member.role}
+                  onChange={(e) => void changeMemberRole(member.id, e.target.value as 'viewer' | 'editor')}
+                >
+                  <option value="viewer">只读</option>
+                  <option value="editor">可编辑</option>
+                </select>
+                <button className="inline danger" onClick={() => void removeMember(member.id)}>移除</button>
+              </>
+            ) : (
+              <span className="badge gray">{ROLE_LABEL[member.role]}</span>
+            )}
+          </div>
+        ))}
+        {role === 'owner' ? (
+          <>
+            <label>邀请成员（需已注册邮箱）</label>
+            <div className="row">
+              <input
+                placeholder="colleague@example.com"
+                value={memberEmail}
+                onChange={(e) => setMemberEmail(e.target.value)}
+              />
+              <select value={memberRole} onChange={(e) => setMemberRole(e.target.value as 'viewer' | 'editor')}>
+                <option value="viewer">只读</option>
+                <option value="editor">可编辑</option>
+              </select>
+              <button className="inline" onClick={() => void addMember()}>添加</button>
+            </div>
+            <div className="hint">只读成员可检索问答与查看原文；可编辑成员还可上传、删除文档。</div>
+          </>
+        ) : (
+          <div className="hint">成员由知识库所有者管理。</div>
+        )}
       </div>
     </div>
   );

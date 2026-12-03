@@ -9,6 +9,7 @@ interface Kb {
   id: string;
   name: string;
   description: string | null;
+  role?: 'owner' | 'editor' | 'viewer';
   _count?: { documents: number };
 }
 
@@ -72,6 +73,9 @@ export default function KbListPage() {
               <div className="title">{kb.name}</div>
               <div className="meta">{kb.description ?? '暂无描述'}</div>
             </div>
+            {kb.role && kb.role !== 'owner' && (
+              <span className="badge gray">共享 · {kb.role === 'editor' ? '可编辑' : '只读'}</span>
+            )}
             <span className="badge">{kb._count?.documents ?? 0} 篇</span>
           </Link>
         ))}

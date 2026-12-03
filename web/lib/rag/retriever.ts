@@ -29,7 +29,7 @@ export interface RetrieveFilters {
 }
 
 /**
- * pgvector 余弦 top-k 检索（仅本人知识库；支持知识库/文件名/日期过滤）。
+ * pgvector 余弦 top-k 检索（本人 + 成员共享的知识库；支持知识库/文件名/日期过滤）。
  * vector 列是 Unsupported 类型，读走原生 SQL；camelCase 列名必须带双引号。
  */
 export async function retrieve(
@@ -87,9 +87,15 @@ async function retrieveInner(
     FROM "Chunk" c
     JOIN "Document" d ON d.id = c."documentId"
     JOIN "KnowledgeBase" kb ON kb.id = c."knowledgeBaseId"
-    WHERE kb."ownerId" = ${userId}
-      AND c.embedding IS NOT NULL
+    WHERE c.embedding IS NOT NULL
       AND d.status = 'READY'
+      AND (
+        kb."ownerId" = ${userId}
+        OR EXISTS (
+          SELECT 1 FROM "KbMember" m
+          WHERE m."knowledgeBaseId" = kb.id AND m."userId" = ${userId}
+        )
+      )
       ${kbFilter}
       ${filenameFilter}
       ${dateFromFilter}

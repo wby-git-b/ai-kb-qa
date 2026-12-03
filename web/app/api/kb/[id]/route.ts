@@ -1,4 +1,4 @@
-import { requireKb, requireUser } from '@/lib/auth';
+import { requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import { parseJsonBody, updateKbSchema } from '@/lib/validation';
@@ -12,12 +12,12 @@ export const GET = withRoute(
   async (_meta, _req: Request, { params }: Params) => {
     const user = await requireUser();
     const { id } = await params;
-    const kb = await requireKb(user.userId, id);
+    const { kb, role } = await requireKbAccess(user.userId, id, 'viewer');
     const documents = await prisma.document.findMany({
       where: { knowledgeBaseId: id },
       orderBy: { createdAt: 'desc' },
     });
-    return jsonOk({ ...kb, documents });
+    return jsonOk({ ...kb, role, documents });
   },
 );
 
@@ -27,7 +27,7 @@ export const PATCH = withRoute(
     assertSameOrigin(req);
     const user = await requireUser();
     const { id } = await params;
-    await requireKb(user.userId, id);
+    await requireKbAccess(user.userId, id, 'owner');
 
     const body = await parseJsonBody(req, updateKbSchema);
     const kb = await prisma.knowledgeBase.update({
@@ -44,7 +44,7 @@ export const DELETE = withRoute(
     assertSameOrigin(req);
     const user = await requireUser();
     const { id } = await params;
-    await requireKb(user.userId, id);
+    await requireKbAccess(user.userId, id, 'owner');
     await prisma.knowledgeBase.delete({ where: { id } });
     return jsonOk({ ok: true });
   },

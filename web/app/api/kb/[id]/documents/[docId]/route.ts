@@ -1,5 +1,5 @@
 import { NotFoundError } from '@ai-kb/core';
-import { requireKb, requireUser } from '@/lib/auth';
+import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 
@@ -30,7 +30,8 @@ export const DELETE = withRoute(
     assertSameOrigin(req);
     const user = await requireUser();
     const { id, docId } = await params;
-    await requireKb(user.userId, id);
+    // 删除文档属于写操作：editor 及以上
+    await requireKbAccess(user.userId, id, 'editor');
 
     const document = await prisma.document.findFirst({
       where: { id: docId, knowledgeBaseId: id },

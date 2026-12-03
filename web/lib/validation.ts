@@ -38,6 +38,19 @@ export const updateKbSchema = z
   })
   .strict();
 
+export const addMemberSchema = z
+  .object({
+    email,
+    role: z.enum(['viewer', 'editor'], { message: '角色必须是 viewer / editor' }),
+  })
+  .strict();
+
+export const updateMemberSchema = z
+  .object({
+    role: z.enum(['viewer', 'editor'], { message: '角色必须是 viewer / editor' }),
+  })
+  .strict();
+
 export const createConversationSchema = z
   .object({
     knowledgeBaseId: z.uuid('知识库 ID 不合法').optional(),

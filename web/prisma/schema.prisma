@@ -16,6 +16,7 @@ model User {
   // Web 版用 cookie 会话；此表保留以兼容 NestJS 版（双版本共用一个本地库）
   refreshTokens RefreshToken[]
   knowledgeBases KnowledgeBase[]
+  kbMemberships KbMember[]
   conversations Conversation[]
 }
 
@@ -38,10 +39,30 @@ model KnowledgeBase {
   ownerId     String
   owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   documents   Document[]
+  members     KbMember[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
   @@index([ownerId])
+}
+
+enum KbRole {
+  viewer
+  editor
+}
+
+/// 知识库成员共享：owner 之外的协作权限（owner 不落此表）
+model KbMember {
+  id              String        @id @default(uuid())
+  knowledgeBaseId String
+  userId        String
+  role            KbRole        @default(viewer)
+  createdAt       DateTime      @default(now())
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([knowledgeBaseId, userId])
+  @@index([userId])
 }
 
 enum DocumentStatus {

@@ -40,3 +40,45 @@ export async function api<T = unknown>(path: string, init?: RequestInit): Promis
   }
   return data as T;
 }
+
+/** 带上传进度的表单请求（fetch 不支持 upload progress，走 XHR） */
+export function apiUpload<T = unknown>(
+  path: string,
+  form: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  const send = (): Promise<{ status: number; body: unknown }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api' + path);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        let body: unknown = {};
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          /* 非 JSON 响应按空对象处理 */
+        }
+        resolve({ status: xhr.status, body });
+      };
+      xhr.onerror = () => reject(new Error('网络错误，上传失败'));
+      xhr.send(form);
+    });
+
+  return (async () => {
+    let { status, body } = await send();
+    if (status === 401 && !path.startsWith('/auth/')) {
+      const ok = await tryRefresh();
+      if (ok) ({ status, body } = await send());
+    }
+    if (status < 200 || status >= 300) {
+      throw new Error((body as { error?: string }).error ?? `HTTP ${status}`);
+    }
+    return body as T;
+  })();
+}

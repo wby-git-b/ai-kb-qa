@@ -140,6 +140,58 @@ export function renderPrometheus(): string {
   return [...renderCounters(), ...renderHistograms(), ''].join('\n');
 }
 
+export interface MetricSnapshot {
+  counters: Array<{ name: string; help: string; series: Array<{ labels: Labels; value: number }> }>;
+  histograms: Array<{
+    name: string;
+    help: string;
+    series: Array<{ labels: Labels; count: number; sum: number; avg: number; p50: number; p95: number }>;
+  }>;
+}
+
+/** JSON 快照：供 /api/stats 产品化统计页消费（Prometheus 文本格式不适合前端直读） */
+export function metricsSnapshot(): MetricSnapshot {
+  const counterList: MetricSnapshot['counters'] = [];
+  for (const [name, series] of counters) {
+    counterList.push({
+      name,
+      help: meta.get(name)?.help ?? name,
+      series: series.map((s) => ({ labels: s.labels, value: s.value })),
+    });
+  }
+
+  const histogramList: MetricSnapshot['histograms'] = [];
+  for (const [name, series] of histograms) {
+    histogramList.push({
+      name,
+      help: meta.get(name)?.help ?? name,
+      series: series.map((s) => {
+        const p = (q: number) => {
+          const target = s.count * q;
+          let cumulative = 0;
+          for (let i = 0; i < s.counts.length; i++) {
+            cumulative += s.counts[i];
+            if (cumulative >= target) {
+              return i < s.buckets.length ? s.buckets[i] : s.sum / Math.max(s.count, 1);
+            }
+          }
+          return s.sum / Math.max(s.count, 1);
+        };
+        return {
+          labels: s.labels,
+          count: s.count,
+          sum: s.sum,
+          avg: s.count ? s.sum / s.count : 0,
+          p50: p(0.5),
+          p95: p(0.95),
+        };
+      }),
+    });
+  }
+
+  return { counters: counterList, histograms: histogramList };
+}
+
 /** 仅供测试重置 */
 export function resetMetrics(): void {
   meta.clear();

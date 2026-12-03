@@ -29,7 +29,8 @@ packages/core/     ← 纯逻辑（零框架依赖，可被 Web / MCP / 脚本�
   text/normalize  文本归一化
 
 web/               ← Next.js 全栈
-  app/api/*        REST + SSE（AI SDK UIMessage Stream）
+  middleware.ts    路由守卫（未登录访问受保护页直接跳登录）
+  app/api/*        REST + SSE（AI SDK UIMessage Stream，含检索测试台与用量统计）
   lib/auth/*       cookie 会话：access/refresh 轮换 + 重放检测
   lib/rag/*        pgvector 检索 + 入库流水线
   lib/llm/*        对话 / 向量 provider（OpenAI 兼容 + Mock）
@@ -58,13 +59,19 @@ web/               ← Next.js 全栈
 - **LLM 可插拔**：不配 `OPENAI_API_KEY` 自动走离线 Mock（全链路可演示）；配了任意 OpenAI 兼容网关即切真实模型；向量 provider 可独立选型（`EMBEDDING_PROVIDER=mock` 支持「真实对话 + mock 向量」混跑）
 - **三种问答引擎**：`pi`（agent harness，多轮会话 + 工具白名单）/ `agentic`（内置单工具，模型自主决定检索时机与过滤条件）/ `rag`（经典预检索）
 - **引用溯源**：分块携带 `[startOffset, endOffset)`，回答中的【n】点击 → 原文查看器滚动定位并高亮
-- **文档管理**：批量上传（多选逐个入库带进度）、同名替换（同库重传 = 新版本，旧分块清理）、入库失败凭落库原文一键重试（幂等）
+- **文档管理**：批量上传（拖拽 / 多选，带上传进度）、同名替换（同库重传 = 新版本，旧分块清理）、入库失败凭落库原文一键重试（幂等）
+- **检索测试台**：不经过 LLM 直接看 top-k 候选与相似度分数，调 Top K / 分数阈值 / 文件名 / 日期过滤，校准召回
+- **用量统计**：知识库/文档/分块/会话数据概览 + 运行指标（问答引擎分布、检索命中率、检索耗时 p50/p95），后端同源暴露 Prometheus
+- **问答偏好**：设置页切换引擎（rag / agentic / pi）与 Top K，修改昵称与密码；偏好随浏览器生效
+- **产品化前端**：落地页、Toast、确认对话框、骨架屏、深色模式、loading / error / 404 全局兜底、路由守卫（middleware）
 - **鉴权**：cookie 会话；access token 短期 + refresh token 轮换，**旧 token 重放即吊销该用户全部会话**，登出立即失效（服务端可吊销）
 - **协作共享**：知识库按成员共享，三级角色——owner（管库/管成员）、editor（改文档）、viewer（检索问答只读）；按邮箱邀请已注册用户，成员可自行退出；非成员访问统一 404 不泄露存在性
 - **安全基线**：配置缺失/弱密钥启动即失败；网页抓取做 SSRF 校验（拒绝内网/回环/链路本地/云元数据、逐跳校验重定向、响应体限流）；写请求校验同源；统一错误不泄露内部细节
 - **稳定性**：Redis 缓存与限流 fail-open；SSE 并发闸门；结构化日志 + requestId
+- **会话管理**：删除 / 重命名 / 加载更早消息（游标翻页）；停止生成 / 重新生成 / 复制回答
 - **可观测性**：`/api/health/metrics` 暴露 Prometheus 指标（请求量/延迟、检索耗时与命中、入库成败、问答引擎分布），埋点集中在 `withRoute` 与 RAG 链路，标签基数有界
 - **数据一致性**：Prisma 迁移（`migrate deploy`），入库重试幂等（先清理旧分块）
+- **镜像瘦身**：`output: 'standalone'` 只带 trace 产物 + 独立 Prisma CLI 工具链，运行层不整树拷 node_modules
 - **评测驱动**：22 条黄金用例，输出 `hit@k`、回答关键词命中率与**回答忠实度**（词面引用核对离线跑 + LLM 语义评审 0~2 打分）；`npm run eval:real` 做真实向量回归；CI 中命中率与忠实度双阈值兜底
 
 ## 快速开始

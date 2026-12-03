@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { getSessionUser } from '@/lib/auth';
 import TopBar from '@/components/top-bar';
+import { ToastProvider } from '@/components/toast';
+import { ConfirmProvider } from '@/components/confirm';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -13,8 +15,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="zh-CN">
       <body>
-        <TopBar email={user?.email ?? null} />
-        {children}
+        <ToastProvider>
+          <ConfirmProvider>
+            <TopBar email={user?.email ?? null} />
+            {children}
+          </ConfirmProvider>
+        </ToastProvider>
       </body>
     </html>
   );

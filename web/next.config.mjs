@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 运行镜像只带 standalone 产物 + Prisma 迁移工具链，不整树拷 node_modules
+  output: 'standalone',
   // 这些包带原生/WASM 产物，交给运行时 require，避免打包器试图内联
   serverExternalPackages: [
     '@prisma/client',

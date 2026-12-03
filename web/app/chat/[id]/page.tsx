@@ -4,9 +4,12 @@ import { DefaultChatTransport } from 'ai';
 import { useChat } from '@ai-sdk/react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/client';
+import { loadChatPrefs } from '@/lib/prefs';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
+import RichText from '@/components/rich-text';
+import { useToast } from '@/components/toast';
 
 interface ConversationMessage {
   id: string;
@@ -20,13 +23,15 @@ interface ConversationDetail {
   title: string;
   knowledgeBaseId: string | null;
   messages: ConversationMessage[];
+  hasMore?: boolean;
 }
 
 const DEFAULT_TITLE = '新会话';
+const PAGE_SIZE = 50;
 
 /** 把 DB 消息映射为 UIMessage（含 data-sources part） */
-function toUiMessages(conv: ConversationDetail): ChatUIMessage[] {
-  return conv.messages.map((m) => ({
+function toUiMessages(messages: ConversationMessage[]): ChatUIMessage[] {
+  return messages.map((m) => ({
     id: m.id,
     role: m.role,
     parts: [
@@ -45,131 +50,10 @@ function messageSources(message: ChatUIMessage): SourceRef[] {
   return [];
 }
 
-/** 引用角标：只显示编号（文件名放 tooltip），点击跳原文高亮 */
-function renderCite(n: string, sources: SourceRef[], kbId: string | null, key: string) {
-  const src = sources[Number(n) - 1];
-  if (!src) return <span key={key}>【{n}】</span>;
-  const href =
-    kbId && src.documentId
-      ? `/kb/${kbId}?doc=${src.documentId}&chunk=${src.chunkId}`
-      : '/kb';
-  return (
-    <a
-      key={key}
-      className="cite"
-      href={href}
-      target="_blank"
-      title={`《${src.filename}》${src.snippet}`}
-    >
-      {n}
-    </a>
-  );
-}
-
-/** 行内渲染：粗体 / 行内代码 / 【n】引用角标 */
-function renderInline(
-  text: string,
-  sources: SourceRef[],
-  kbId: string | null,
-  keyBase: string,
-): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|【\d+】)/g);
-  return parts.map((part, i) => {
-    const key = `${keyBase}-${i}`;
-    if (!part) return null;
-    if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={key}>{renderInline(part.slice(2, -2), sources, kbId, key)}</strong>;
-    }
-    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
-      return <code key={key}>{part.slice(1, -1)}</code>;
-    }
-    const cite = /^【(\d+)】$/.exec(part);
-    if (cite) return renderCite(cite[1], sources, kbId, key);
-    return part;
-  });
-}
-
-/**
- * 助手消息渲染：轻量 Markdown（标题/列表/段落/粗体/行内代码）+ 引用角标。
- * 模型输出是 Markdown，直接 pre-wrap 展示会露出 ** 等原始符号。
- */
-function renderRichText(text: string, sources: SourceRef[], kbId: string | null) {
-  const out: ReactNode[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
-  let para: string[] = [];
-  let seq = 0;
-
-  const flushPara = () => {
-    if (!para.length) return;
-    out.push(
-      <p key={`p-${seq++}`} className="md-p">
-        {renderInline(para.join(' '), sources, kbId, `p${seq}`)}
-      </p>,
-    );
-    para = [];
-  };
-  const flushList = () => {
-    if (!list) return;
-    const items = list.items.map((item, i) => (
-      <li key={`li-${seq}-${i}`}>{renderInline(item, sources, kbId, `li${seq}-${i}`)}</li>
-    ));
-    out.push(
-      list.ordered ? (
-        <ol key={`l-${seq++}`} className="md-list">
-          {items}
-        </ol>
-      ) : (
-        <ul key={`l-${seq++}`} className="md-list">
-          {items}
-        </ul>
-      ),
-    );
-    list = null;
-  };
-  const flushAll = () => {
-    flushPara();
-    flushList();
-  };
-
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      flushAll();
-      continue;
-    }
-
-    // 标题：# 开头，或整行 **标题**（模型常用）
-    const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
-    const boldHeading = /^\*\*([^*]+)\*\*$/.exec(trimmed);
-    if (heading || boldHeading) {
-      flushAll();
-      const content = heading ? heading[2] : boldHeading![1];
-      out.push(
-        <p key={`h-${seq++}`} className="md-h">
-          {renderInline(content, sources, kbId, `h${seq}`)}
-        </p>,
-      );
-      continue;
-    }
-
-    const bullet = /^[-*•]\s+(.+)$/.exec(trimmed);
-    const ordered = /^\d+[.、)]\s+(.+)$/.exec(trimmed);
-    if (bullet || ordered) {
-      flushPara();
-      const isOrdered = !!ordered;
-      if (!list || list.ordered !== isOrdered) {
-        flushList();
-        list = { ordered: isOrdered, items: [] };
-      }
-      list.items.push((bullet ? bullet[1] : ordered![1]));
-      continue;
-    }
-
-    flushList();
-    para.push(trimmed);
-  }
-  flushAll();
-  return out;
+function messageText(message: ChatUIMessage): string {
+  return (message.parts ?? [])
+    .map((p) => (p.type === 'text' ? p.text : ''))
+    .join('');
 }
 
 /**
@@ -234,23 +118,30 @@ export default function ChatPage() {
 }
 
 function ChatView({ conversation }: { conversation: ConversationDetail }) {
+  const toast = useToast();
   const [input, setInput] = useState('');
   const [title, setTitle] = useState(conversation.title);
+  const [older, setOlder] = useState<ConversationMessage[]>([]);
+  const [hasMore, setHasMore] = useState(!!conversation.hasMore);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: '/api/chat',
-        body: { conversationId: conversation.id },
-      }),
-    [conversation.id],
-  );
+  const transport = useMemo(() => {
+    const prefs = loadChatPrefs();
+    return new DefaultChatTransport({
+      api: '/api/chat',
+      body: {
+        conversationId: conversation.id,
+        mode: prefs.mode === 'auto' ? undefined : prefs.mode,
+        topK: prefs.topK,
+      },
+    });
+  }, [conversation.id]);
 
-  const { messages, sendMessage, status, error } = useChat<ChatUIMessage>({
+  const { messages, sendMessage, status, error, stop, regenerate } = useChat<ChatUIMessage>({
     id: conversation.id,
     // 只在初始化时生效：此处已拿到完整历史，历史消息才能正确回显
-    messages: toUiMessages(conversation),
+    messages: toUiMessages(conversation.messages),
     transport,
   });
 
@@ -259,6 +150,24 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
   }, [messages]);
 
   const busy = status === 'submitted' || status === 'streaming';
+
+  async function loadOlder() {
+    if (loadingOlder || older.length === 0 && !hasMore) return;
+    const anchorId = older[0]?.id ?? conversation.messages[0]?.id;
+    if (!anchorId) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api<ConversationDetail>(
+        `/conversations/${conversation.id}?limit=${PAGE_SIZE}&before=${anchorId}`,
+      );
+      if (page.messages.length > 0) setOlder((prev) => [...page.messages, ...prev]);
+      setHasMore(page.messages.length === PAGE_SIZE);
+    } catch (err) {
+      toast('err', (err as Error).message);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   function send() {
     const text = input.trim();
@@ -269,6 +178,46 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
     setInput('');
   }
 
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('ok', '已复制到剪贴板');
+    } catch {
+      toast('err', '复制失败，请手动选择文本');
+    }
+  }
+
+  const renderMessage = (message: ChatUIMessage, streaming = false) => {
+    const sources = messageSources(message);
+    const text = messageText(message);
+    const toolCount = (message.parts ?? []).filter((p) => p.type.startsWith('tool-')).length;
+    return (
+      <div key={message.id} className={`msg ${message.role}`}>
+        {message.role === 'assistant' && toolCount > 0 && (
+          <div>
+            <span className="badge gray">已检索知识库 ×{toolCount}</span>
+          </div>
+        )}
+        {message.role === 'assistant' ? (
+          <RichText text={text} sources={sources} kbId={conversation.knowledgeBaseId} />
+        ) : (
+          text
+        )}
+        {message.role === 'assistant' && streaming && <span className="cursor" />}
+        {message.role === 'assistant' && !streaming && text && (
+          <div className="sources">
+            <button className="inline secondary" onClick={() => void copyText(text)}>复制</button>
+            {sources.length > 0 && (
+              <span style={{ marginLeft: 8 }}>
+                引用来源：{sources.map((s) => `《${s.filename}》`).join(' ')}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="chat-layout">
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -276,46 +225,45 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           <Link href="/chat">← 会话列表</Link>
           <strong style={{ marginLeft: 12 }}>{title}</strong>
         </div>
-        <span className="badge">
-          {conversation.knowledgeBaseId ? '定向知识库' : '全库检索'}
-        </span>
+        <div className="toolbar">
+          {busy ? (
+            <button className="inline secondary" onClick={stop}>停止生成</button>
+          ) : (
+            messages.length > 0 && (
+              <button
+                className="inline secondary"
+                onClick={() => void regenerate()}
+                title="重新生成最后一条回答"
+              >
+                重新生成
+              </button>
+            )
+          )}
+          <span className="badge">
+            {conversation.knowledgeBaseId ? '定向知识库' : '全库检索'}
+          </span>
+        </div>
       </div>
 
       <div className="msg-list">
-        {messages.length === 0 && (
+        {hasMore && (
+          <div className="row" style={{ justifyContent: 'center' }}>
+            <button className="inline secondary" onClick={() => void loadOlder()} disabled={loadingOlder}>
+              {loadingOlder ? '加载中…' : '加载更早消息'}
+            </button>
+          </div>
+        )}
+        {older.map((m) => (
+          <StaticMessage key={m.id} message={m} kbId={conversation.knowledgeBaseId} onCopy={copyText} />
+        ))}
+        {messages.length === 0 && older.length === 0 && (
           <div className="msg assistant">
             你好！输入问题开始提问。回答由模型实时流式生成，点击引用角标可跳转原文段落。
           </div>
         )}
-        {messages.map((message) => {
-          const sources = messageSources(message);
-          const text = (message.parts ?? [])
-            .map((p) => (p.type === 'text' ? p.text : ''))
-            .join('');
-          const toolCount = (message.parts ?? []).filter((p) =>
-            p.type.startsWith('tool-'),
-          ).length;
-          return (
-            <div key={message.id} className={`msg ${message.role}`}>
-              {message.role === 'assistant' && toolCount > 0 && (
-                <div>
-                  <span className="badge gray">已检索知识库 ×{toolCount}</span>
-                </div>
-              )}
-              {message.role === 'assistant'
-                ? renderRichText(text, sources, conversation.knowledgeBaseId)
-                : text}
-              {message.role === 'assistant' &&
-                busy &&
-                message === messages[messages.length - 1] && <span className="cursor" />}
-              {message.role === 'assistant' && sources.length > 0 && !busy && (
-                <div className="sources">
-                  引用来源：{sources.map((s) => `《${s.filename}》`).join(' ')}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {messages.map((message, i) =>
+          renderMessage(message, busy && i === messages.length - 1),
+        )}
         {status === 'submitted' && (
           <div className="msg assistant">
             思考中…<span className="cursor" />
@@ -342,6 +290,39 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           {busy ? '生成中…' : '发送'}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** 已落库的更早消息：纯展示，不进 useChat 状态 */
+function StaticMessage({
+  message,
+  kbId,
+  onCopy,
+}: {
+  message: ConversationMessage;
+  kbId: string | null;
+  onCopy: (text: string) => void;
+}) {
+  return (
+    <div className={`msg ${message.role}`}>
+      {message.role === 'assistant' ? (
+        <>
+          <RichText text={message.content} sources={message.sources ?? []} kbId={kbId} />
+          {message.content && (
+            <div className="sources">
+              <button className="inline secondary" onClick={() => onCopy(message.content)}>复制</button>
+              {(message.sources ?? []).length > 0 && (
+                <span style={{ marginLeft: 8 }}>
+                  引用来源：{(message.sources ?? []).map((s) => `《${s.filename}》`).join(' ')}
+                </span>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        message.content
+      )}
     </div>
   );
 }

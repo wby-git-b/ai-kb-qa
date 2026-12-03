@@ -10,6 +10,8 @@ export const RATE_RULES = {
   register: { limit: 5, windowSeconds: 60 },
   upload: { limit: 20, windowSeconds: 60 },
   ask: { limit: 10, windowSeconds: 60 },
+  /** 检索测试台：调试性高频查询，限额放宽 */
+  retrieve: { limit: 30, windowSeconds: 60 },
   /** SSE 并发闸门：同一用户同时进行的流式问答数 */
   askConcurrent: { limit: 2, windowSeconds: 120 },
 } as const satisfies Record<string, RateRule>;

@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
+import { useConfirm } from '@/components/confirm';
+import { useToast } from '@/components/toast';
+import Skeleton from '@/components/skeleton';
 
 interface Conversation {
   id: string;
   title: string;
   knowledgeBaseId: string | null;
-  _count?: { messages: number };
+  _count: { messages: number };
+  updatedAt: string;
 }
+
 interface Kb {
   id: string;
   name: string;
@@ -18,21 +23,27 @@ interface Kb {
 
 export default function ChatListPage() {
   const router = useRouter();
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [convs, setConvs] = useState<Conversation[] | null>(null);
   const [kbs, setKbs] = useState<Kb[]>([]);
   const [kbId, setKbId] = useState('');
+  const [error, setError] = useState('');
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
 
   async function load() {
     try {
-      const [convs, kbList] = await Promise.all([
+      const [convList, kbList] = await Promise.all([
         api<Conversation[]>('/conversations'),
         api<Kb[]>('/kb'),
       ]);
-      setConversations(convs);
+      setConvs(convList);
       setKbs(kbList);
-      if (kbList.length > 0) setKbId((prev) => prev || kbList[0].id);
     } catch (err) {
-      if ((err as Error).message.includes('未登录')) router.push('/login');
+      const message = (err as Error).message;
+      if (message.includes('未登录')) router.push('/login');
+      else setError(message);
     }
   }
 
@@ -41,42 +52,115 @@ export default function ChatListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function create() {
-    const conv = await api<Conversation>('/conversations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ knowledgeBaseId: kbId || undefined }),
+  async function start() {
+    try {
+      const conv = await api<Conversation>('/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ knowledgeBaseId: kbId || undefined }),
+      });
+      router.push(`/chat/${conv.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function remove(conv: Conversation) {
+    const ok = await confirm({
+      title: '删除会话',
+      body: `确定删除「${conv.title}」？消息将一并删除，不可恢复。`,
+      danger: true,
     });
-    router.push(`/chat/${conv.id}`);
+    if (!ok) return;
+    try {
+      await api(`/conversations/${conv.id}`, { method: 'DELETE' });
+      toast('ok', '会话已删除');
+      await load();
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
+  }
+
+  async function rename(conv: Conversation) {
+    const title = renameText.trim();
+    if (!title) return;
+    try {
+      await api(`/conversations/${conv.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      setRenaming(null);
+      toast('ok', '已重命名');
+      await load();
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
   }
 
   return (
-    <div className="wrap" style={{ maxWidth: 720 }}>
+    <div className="wrap">
       <div className="card">
-        <h2>新会话</h2>
+        <h2>开始新会话</h2>
         <div className="row">
-          <select value={kbId} onChange={(e) => setKbId(e.target.value)}>
-            <option value="">不限知识库（全部）</option>
+          <select value={kbId} onChange={(e) => setKbId(e.target.value)} aria-label="选择知识库">
+            <option value="">全部知识库（自动检索）</option>
             {kbs.map((kb) => (
               <option key={kb.id} value={kb.id}>{kb.name}</option>
             ))}
           </select>
-          <button className="inline" onClick={() => void create()}>开始对话</button>
+          <button className="inline" onClick={() => void start()}>开始对话</button>
         </div>
-        <div className="hint">会话可绑定知识库做定向问答；回答带引用角标，点击跳转原文段落。</div>
+        <div className="hint">定向知识库可聚焦资料范围；不选则在你能访问的全部库中检索。</div>
+        {error && <div className="status err">{error}</div>}
       </div>
 
       <div className="card">
-        <h2>历史会话（{conversations.length}）</h2>
-        {conversations.length === 0 && <div className="hint">还没有会话。</div>}
-        {conversations.map((conv) => (
-          <Link key={conv.id} href={`/chat/${conv.id}`} className="list-item">
-            <div className="grow">
-              <div className="title">{conv.title}</div>
-              <div className="meta">{conv._count?.messages ?? 0} 条消息</div>
-            </div>
-            <span className="badge gray">{conv.knowledgeBaseId ? '定向' : '全库'}</span>
-          </Link>
+        <h2>历史会话（{convs?.length ?? '…'}）</h2>
+        {!convs && <Skeleton lines={3} />}
+        {convs?.length === 0 && <div className="hint">还没有会话，开始第一个吧。</div>}
+        {convs?.map((conv) => (
+          <div key={conv.id} className="list-item">
+            {renaming === conv.id ? (
+              <div className="grow row">
+                <input
+                  value={renameText}
+                  maxLength={60}
+                  autoFocus
+                  onChange={(e) => setRenameText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void rename(conv);
+                    if (e.key === 'Escape') setRenaming(null);
+                  }}
+                />
+                <button className="inline" onClick={() => void rename(conv)}>保存</button>
+                <button className="inline secondary" onClick={() => setRenaming(null)}>取消</button>
+              </div>
+            ) : (
+              <>
+                <Link href={`/chat/${conv.id}`} className="grow" style={{ color: 'inherit' }}>
+                  <div className="title">{conv.title}</div>
+                  <div className="meta">
+                    {conv._count.messages} 条消息 ·{' '}
+                    {new Date(conv.updatedAt).toLocaleString('zh-CN', { hour12: false })}
+                  </div>
+                </Link>
+                {conv.knowledgeBaseId
+                  ? <span className="badge gray">定向知识库</span>
+                  : <span className="badge gray">全库检索</span>}
+                <button
+                  className="inline secondary"
+                  onClick={() => {
+                    setRenaming(conv.id);
+                    setRenameText(conv.title);
+                  }}
+                >
+                  重命名
+                </button>
+                <button className="inline danger" onClick={() => void remove(conv)}>删除</button>
+              </>
+            )}
+          </div>
         ))}
       </div>
     </div>

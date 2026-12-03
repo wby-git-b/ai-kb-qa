@@ -1,15 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 export default function LoginPage() {
   const router = useRouter();
+  const search = useSearchParams();
   const [email, setEmail] = useState('demo@ai.com');
   const [password, setPassword] = useState('12345678');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // 路由守卫带来的 ?next= 回跳；只接受站内相对路径，防开放重定向
+  const nextParam = search.get('next');
+  const target = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/kb';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -26,7 +31,7 @@ export default function LoginPage() {
       setError(data.error ?? '登录失败');
       return;
     }
-    router.push('/kb');
+    router.push(target);
     router.refresh();
   }
 

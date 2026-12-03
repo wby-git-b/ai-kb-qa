@@ -26,30 +26,37 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY packages ./packages
 COPY web ./web
-# 先编译共享包，再生成 Prisma Client，最后构建 Next
+# 先编译共享包，再生成 Prisma Client，最后构建 Next（output: standalone → web/.next/standalone）
 RUN npm run build:core --workspace web \
   && npm run prisma:generate --workspace web \
   && npm run build --workspace web
-# 瘦身：删掉构建缓存与 devDependencies（运行只需要 next + prisma + 生产依赖）
-RUN rm -rf web/.next/cache \
-  && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+# prisma migrate CLI：standalone 不会把 CLI 打进应用依赖，单独装一份干净工具链供启动迁移
+RUN npm install --prefix /opt/prisma-cli --no-audit --no-fund prisma@6.19.3
 
 # ===== 运行层 =====
 FROM ${REGISTRY_PREFIX}library/node:22-slim AS run
 WORKDIR /app
 ENV NODE_ENV=production
+ENV PORT=3000
 ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 # 运行层同样需要 openssl：否则 Prisma 会误判为 openssl-1.1.x，找不到引擎
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-# 用 --chown 一步到位：单独的 RUN chown -R 会把整个 /app 复制成新层，镜像体积翻倍
-COPY --chown=node:node --from=build /app/node_modules ./node_modules
-COPY --chown=node:node --from=build /app/packages ./packages
-COPY --chown=node:node --from=build /app/web ./web
-COPY --chown=node:node --from=build /app/package.json ./
+# standalone 产物：server.js + trace 到的精简 node_modules（monorepo 下保留 web/ 子路径）
+COPY --chown=node:node --from=build /app/web/.next/standalone ./
+COPY --chown=node:node --from=build /app/web/.next/static ./web/.next/static
+# Prisma 运行时（生成产物 trace 可能不全）+ schema/迁移文件 + 独立 CLI
+COPY --chown=node:node --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --chown=node:node --from=build /app/node_modules/@prisma ./node_modules/@prisma
+COPY --chown=node:node --from=build /app/web/prisma ./web/prisma
+COPY --chown=node:node --from=build /opt/prisma-cli /opt/prisma-cli
+# serverExternalPackages 的原生/WASM 产物显式带上，避免 trace 漏包
+COPY --chown=node:node --from=build /app/node_modules/@earendil-works ./node_modules/@earendil-works
+COPY --chown=node:node --from=build /app/node_modules/quickjs-wasi ./node_modules/quickjs-wasi
+COPY --chown=node:node --from=build /app/node_modules/unpdf ./node_modules/unpdf
 USER node
 WORKDIR /app/web
 EXPOSE 3000
 # 迁移内置 CREATE EXTENSION vector + HNSW 索引；使用 migrate deploy 保证与代码一致
-CMD ["sh", "-c", "npx prisma migrate deploy && npx next start -p 3000"]
+CMD ["sh", "-c", "node /opt/prisma-cli/node_modules/prisma/build/index.js migrate deploy && node server.js"]

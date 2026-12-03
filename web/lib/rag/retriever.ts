@@ -26,6 +26,8 @@ export interface RetrieveFilters {
   dateFrom?: string;
   dateTo?: string;
   topK?: number;
+  /** 相似度下限；缺省用服务配置 RAG_MIN_SCORE。检索测试台可传 0 看全量候选 */
+  minScore?: number;
 }
 
 /**
@@ -117,5 +119,5 @@ async function retrieveInner(
       docCreatedAt: row.docCreatedAt.toISOString(),
     }))
     // 低分噪声直接丢弃，避免把不相关资料塞进 prompt
-    .filter((chunk) => chunk.score >= env.RAG_MIN_SCORE);
+    .filter((chunk) => chunk.score >= (options.minScore ?? env.RAG_MIN_SCORE));
 }

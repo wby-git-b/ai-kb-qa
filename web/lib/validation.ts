@@ -58,6 +58,38 @@ export const createConversationSchema = z
   })
   .strict();
 
+export const updateConversationSchema = z
+  .object({
+    title: z.string().trim().min(1, '标题不能为空').max(60, '标题最长 60 字'),
+  })
+  .strict();
+
+export const updateMeSchema = z
+  .object({
+    name: z.string().trim().max(50, '昵称最长 50 字').optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+    newPassword: z.string().min(8, '新密码至少 8 位').max(128, '新密码最长 128 位').optional(),
+  })
+  .strict()
+  .refine((v) => v.name !== undefined || v.newPassword !== undefined, {
+    message: '没有需要更新的字段',
+  })
+  .refine((v) => !v.newPassword || v.currentPassword, {
+    message: '修改密码需要提供当前密码',
+  });
+
+/** 检索测试台：显式传参覆盖默认 topK / 分数阈值 */
+export const retrieveSchema = z
+  .object({
+    query: z.string().trim().min(1, '查询不能为空').max(500, '查询最长 500 字'),
+    topK: z.coerce.number().int().min(1).max(20).optional(),
+    minScore: z.coerce.number().min(0).max(1).optional(),
+    filename: z.string().trim().max(200).optional(),
+    dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式 YYYY-MM-DD').optional(),
+    dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式 YYYY-MM-DD').optional(),
+  })
+  .strict();
+
 /** 解析并校验请求体；失败抛 400（错误码 param_invalid，details 带字段级问题） */
 export async function parseJsonBody<S extends z.ZodType>(
   req: Request,

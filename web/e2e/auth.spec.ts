@@ -23,9 +23,9 @@ test('注册 → 登出 → 重新登录', async ({ page }) => {
   await page.getByRole('button', { name: '退出' }).click();
   await page.waitForURL('**/login');
 
-  // 登出后受保护页面被拦截回登录页
+  // 登出后受保护页面被拦截回登录页（路由守卫会带 ?next= 回跳参数）
   await page.goto('/kb');
-  await page.waitForURL('**/login');
+  await page.waitForURL(/\/login(\?.*)?$/);
 
   // 重新登录成功
   await page.fill('#email', email);
@@ -44,7 +44,9 @@ test('密码错误提示统一文案', async ({ page }) => {
   await page.getByRole('button', { name: '注册并登录' }).click();
   await page.waitForURL('**/kb');
 
-  await page.goto('/login');
+  // 已登录时 /login 会被路由守卫送回 /kb，先退出再试错误密码
+  await page.getByRole('button', { name: '退出' }).click();
+  await page.waitForURL('**/login');
   await page.fill('#email', email);
   await page.fill('#password', 'wrong-password');
   await page.getByRole('button', { name: '登录' }).click();
@@ -54,5 +56,5 @@ test('密码错误提示统一文案', async ({ page }) => {
 
 test('未登录直接访问 /chat 被拦截', async ({ page }) => {
   await page.goto('/chat');
-  await page.waitForURL('**/login');
+  await page.waitForURL(/\/login(\?.*)?$/);
 });

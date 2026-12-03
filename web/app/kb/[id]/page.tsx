@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, apiUpload } from '@/lib/client';
+import { useConfirm } from '@/components/confirm';
+import { useToast } from '@/components/toast';
 
 interface Chunk {
   id: string;
@@ -48,6 +50,8 @@ export default function KbDetailPage() {
   const { id: kbId } = useParams<{ id: string }>();
   const router = useRouter();
   const search = useSearchParams();
+  const confirm = useConfirm();
+  const toast = useToast();
   const activeChunkId = search.get('chunk');
 
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -55,6 +59,8 @@ export default function KbDetailPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [url, setUrl] = useState('');
   const [status, setStatus] = useState('');
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const markRef = useRef<HTMLElement>(null);
   const [role, setRole] = useState<'owner' | 'editor' | 'viewer'>('viewer');
   const [members, setMembers] = useState<Member[]>([]);
@@ -128,7 +134,11 @@ export default function KbDetailPage() {
         setStatus(`解析入库中（${done}/${total}）：${file.name}`);
         const form = new FormData();
         form.append('file', file);
-        const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+        const doc = await apiUpload<Doc>(`/kb/${kbId}/documents`, form, (pct) => {
+          setUploadPct(pct);
+          setStatus(`上传中（${done}/${total}）：${file.name} ${pct}%`);
+        });
+        setUploadPct(null);
         summaries.push(
           doc.status === 'READY'
             ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
@@ -148,12 +158,25 @@ export default function KbDetailPage() {
         );
       }
       setStatus(summaries.join('；'));
+      toast('ok', `完成 ${total} 项入库`);
       setFiles([]);
       setUrl('');
       await loadDocs();
     } catch (err) {
+      setUploadPct(null);
       setStatus((err as Error).message);
+      toast('err', (err as Error).message);
     }
+  }
+
+  function addFiles(list: FileList | File[] | null) {
+    if (!list) return;
+    const picked = Array.from(list).filter((f) => /\.(txt|md|pdf)$/i.test(f.name));
+    if (picked.length === 0) {
+      setStatus('仅支持 .txt / .md / .pdf 文件');
+      return;
+    }
+    setFiles((prev) => [...prev, ...picked]);
   }
 
   async function retryDoc(docId: string) {
@@ -172,10 +195,20 @@ export default function KbDetailPage() {
   }
 
   async function removeDoc(docId: string) {
-    if (!confirm('确认删除该文档？')) return;
-    await api(`/kb/${kbId}/documents/${docId}`, { method: 'DELETE' });
-    if (activeDoc?.id === docId) setActiveDoc(null);
-    await loadDocs();
+    const ok = await confirm({
+      title: '删除文档',
+      body: '确认删除该文档？其向量分块会一并清理，不可恢复。',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/kb/${kbId}/documents/${docId}`, { method: 'DELETE' });
+      if (activeDoc?.id === docId) setActiveDoc(null);
+      toast('ok', '文档已删除');
+      await loadDocs();
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
   }
 
   async function addMember() {
@@ -204,9 +237,19 @@ export default function KbDetailPage() {
   }
 
   async function removeMember(memberId: string) {
-    if (!confirm('确认移除该成员？')) return;
-    await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
-    await loadMembers();
+    const ok = await confirm({
+      title: '移除成员',
+      body: '确认移除该成员？移除后其将无法访问此知识库。',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
+      toast('ok', '成员已移除');
+      await loadMembers();
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
   }
 
   function renderViewer() {
@@ -235,17 +278,47 @@ export default function KbDetailPage() {
         <h2>
           <Link href="/kb">知识库</Link> / 文档管理
           <span className="badge" style={{ marginLeft: 12 }}>{ROLE_LABEL[role]}</span>
+          <Link className="inline secondary" style={{ marginLeft: 12 }} href={`/kb/${kbId}/playground`}>
+            检索测试台
+          </Link>
         </h2>
         {canWrite ? (
           <>
-            <div className="row">
-              <input
-                type="file"
-                accept=".txt,.md,.pdf"
-                multiple
-                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-              />
+            <div
+              className={`dropzone ${dragOver ? 'over' : ''}`}
+              onClick={() => document.getElementById('kb-file-input')?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                addFiles(e.dataTransfer.files);
+              }}
+            >
+              拖拽 .txt / .md / .pdf 到此处，或点击选择文件（可多选）
             </div>
+            <input
+              id="kb-file-input"
+              type="file"
+              accept=".txt,.md,.pdf"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            {files.length > 0 && (
+              <div className="hint">
+                待上传：{files.map((f) => f.name).join('、')}
+                <button className="inline secondary" style={{ marginLeft: 8 }} onClick={() => setFiles([])}>
+                  清空
+                </button>
+              </div>
+            )}
             <label>或抓取网页正文</label>
             <div className="row">
               <input
@@ -257,6 +330,14 @@ export default function KbDetailPage() {
                 上传并入库{files.length > 1 ? `（${files.length} 个文件）` : ''}
               </button>
             </div>
+            {uploadPct !== null && (
+              <div className="bar-row">
+                <div className="bar-track">
+                  <div className="bar-fill" style={{ width: `${uploadPct}%` }} />
+                </div>
+                <div className="bar-val">{uploadPct}%</div>
+              </div>
+            )}
             <div className="hint">
               支持 .txt / .md / .pdf（≤2MB，可多选）与网页 URL；同名文件视为新版本自动替换；
               入库后自动分块向量化，失败可重试。

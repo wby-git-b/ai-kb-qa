@@ -7,3 +7,7 @@ coverage/
 *.tsbuildinfo
 test-results/
 playwright-report/
+
+# 工具生成文件
+AGENTS.md
+.next/

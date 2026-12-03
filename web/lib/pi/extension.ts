@@ -4,7 +4,7 @@ import type {
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { NotFoundError, type RetrievedChunk, type SourceRef } from '@ai-kb/core';
+import { NotFoundError, type NumberedSource, type RetrievedChunk } from '@ai-kb/core';
 import { prisma } from '../db';
 import { retrieve, type RetrieveFilters } from '../rag/retriever';
 
@@ -12,8 +12,8 @@ export interface KbToolContext {
   userId: string;
   knowledgeBaseId?: string;
   topK?: number;
-  /** 收集引用（全局编号与返回给模型的 n 一致） */
-  pushSources: (chunks: RetrievedChunk[]) => SourceRef[];
+  /** 收集引用：按 chunkId 去重并返回全局编号，保证【n】与最终引用列表一致 */
+  pushSources: (chunks: RetrievedChunk[]) => NumberedSource[];
 }
 
 /** 知识库助手人设（替换 pi 默认的编码代理 system prompt） */
@@ -59,17 +59,21 @@ export function createSearchKnowledgeTool(kb: KbToolContext): ToolDefinition {
         topK: kb.topK,
       };
       const chunks = await retrieve(kb.userId, params.query, filters);
-      const start = 0; // 序号由 pushSources 的全局位置决定
-      const refs = kb.pushSources(chunks);
+      const numbered = kb.pushSources(chunks);
+      const contentByChunkId = new Map(chunks.map((c) => [c.chunkId, c.content]));
+
       return textResult({
-        count: refs.length,
-        sources: chunks.map((chunk, i) => ({
-          n: refs.length - chunks.length + i + 1 + start,
-          filename: chunk.filename,
-          content: chunk.content,
-          score: Number(chunk.score.toFixed(4)),
+        count: numbered.length,
+        sources: numbered.map(({ ref, n }) => ({
+          n,
+          filename: ref.filename,
+          content: contentByChunkId.get(ref.chunkId) ?? '',
+          score: ref.score,
         })),
-        hint: refs.length === 0 ? '无命中，可换关键词或放宽过滤条件' : '请按 n 序号标注引用【n】',
+        hint:
+          numbered.length === 0
+            ? '无命中，可换关键词或放宽过滤条件'
+            : '请按 n 序号标注引用【n】',
       });
     },
   };

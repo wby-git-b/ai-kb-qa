@@ -8,7 +8,13 @@ import {
 } from 'ai';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { BadRequestError, buildChatMessages, RATE_RULES, type ChatTurn } from '@ai-kb/core';
+import {
+  BadRequestError,
+  buildChatMessages,
+  RATE_RULES,
+  SourceRefCollector,
+  type ChatTurn,
+} from '@ai-kb/core';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
@@ -93,21 +99,8 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
   const stream = createUIMessageStream<ChatUIMessage>({
     execute: async ({ writer }) => {
       try {
-        // —— 引用收集器：两种模式统一编号【n】——
-        const allSources: SourceRef[] = [];
-        const pushSources = (chunks: Awaited<ReturnType<typeof retrieve>>) => {
-          const refs = chunks.map((chunk) => ({
-            chunkId: chunk.chunkId,
-            documentId: chunk.documentId,
-            filename: chunk.filename,
-            score: Number(chunk.score.toFixed(4)),
-            snippet: chunk.content.slice(0, 120),
-            startOffset: chunk.startOffset,
-            endOffset: chunk.endOffset,
-          }));
-          allSources.push(...refs);
-          return refs;
-        };
+        // —— 引用收集器：三种引擎统一去重 + 全局编号【n】——
+        const collector = new SourceRefCollector();
 
         let engineDone = false;
 
@@ -118,6 +111,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           try {
             const result = await runPiAgent({
               userId: user.userId,
+              conversationId: conversation.id,
               knowledgeBaseId: conversation.knowledgeBaseId ?? undefined,
               question,
               history,
@@ -134,14 +128,19 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
             if (emitted) {
               writer.write({ type: 'text-end', id: textPartId });
             }
-            if (result.sources.length > 0) {
+            // 多轮缓存命中时模型可能复用上一轮的【n】而本轮未检索，回退到最近一次引用
+            const sources =
+              result.sources.length > 0
+                ? result.sources
+                : await reuseHistorySources(conversation.id, result.text);
+            if (sources.length > 0) {
               writer.write({
                 type: 'data-sources',
                 id: `sources-${userMessage.id}`,
-                data: result.sources,
+                data: sources,
               });
             }
-            await persistAnswer(conversation.id, question, result.text, result.sources);
+            await persistAnswer(conversation.id, question, result.text, sources);
             engineDone = true;
           } catch (err) {
             // 尚未吐字才允许回退内置引擎，避免两段回答拼接
@@ -175,18 +174,18 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
                 topK: body.topK,
               };
               const chunks = await retrieve(user.userId, args.query, filters);
-              const start = allSources.length;
-              const refs = pushSources(chunks);
+              const numbered = collector.push(chunks);
+              const contentByChunkId = new Map(chunks.map((c) => [c.chunkId, c.content]));
               return {
-                count: refs.length,
-                sources: chunks.map((chunk, i) => ({
-                  n: start + i + 1,
-                  filename: chunk.filename,
-                  content: chunk.content,
-                  score: Number(chunk.score.toFixed(4)),
+                count: numbered.length,
+                sources: numbered.map(({ ref, n }) => ({
+                  n,
+                  filename: ref.filename,
+                  content: contentByChunkId.get(ref.chunkId) ?? '',
+                  score: ref.score,
                 })),
                 hint:
-                  refs.length === 0
+                  numbered.length === 0
                     ? '无命中，可换关键词或放宽过滤条件'
                     : '请按 n 序号标注引用【n】',
               };
@@ -204,21 +203,26 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           writer.merge(result.toUIMessageStream());
 
           const text = await result.text;
-          if (allSources.length > 0) {
+          const sources =
+            collector.size > 0
+              ? [...collector.all]
+              : await reuseHistorySources(conversation.id, text);
+          if (sources.length > 0) {
             writer.write({
               type: 'data-sources',
               id: `sources-${userMessage.id}`,
-              data: allSources,
+              data: sources,
             });
           }
-          await persistAnswer(conversation.id, question, text, allSources);
+          await persistAnswer(conversation.id, question, text, sources);
         } else if (!engineDone) {
           // ===== 经典 RAG：预检索 → 拼 Prompt → 流式生成（Mock 模型走此路）=====
           const retrieved = await retrieve(user.userId, question, {
             knowledgeBaseId: conversation.knowledgeBaseId ?? undefined,
             topK: body.topK,
           });
-          const sources = pushSources(retrieved);
+          collector.push(retrieved);
+          const sources = [...collector.all];
           writer.write({
             type: 'data-sources',
             id: `sources-${userMessage.id}`,
@@ -249,6 +253,26 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
 
   return createUIMessageStreamResponse({ stream });
 });
+
+/** 本轮未检索但回答复用了历史引用编号时，沿用最近一次落库的 sources 做溯源 */
+async function reuseHistorySources(
+  conversationId: string,
+  text: string,
+): Promise<SourceRef[]> {
+  if (!/【\d+】/.test(text)) return [];
+  const recent = await prisma.message.findMany({
+    where: { conversationId, role: 'assistant' },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+    select: { sources: true },
+  });
+  for (const message of recent) {
+    if (Array.isArray(message.sources) && message.sources.length > 0) {
+      return message.sources as unknown as SourceRef[];
+    }
+  }
+  return [];
+}
 
 async function persistAnswer(
   conversationId: string,

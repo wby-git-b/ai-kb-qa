@@ -62,4 +62,6 @@ export {
 
 export { cosineSimilarity, fnv1a, mockEmbed, mockEmbedOne } from './embedding';
 
+export { SourceRefCollector, type NumberedSource } from './sources';
+
 export { normalizeText } from './text';

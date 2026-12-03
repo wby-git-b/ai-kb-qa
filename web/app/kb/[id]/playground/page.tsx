@@ -96,16 +96,16 @@ export default function PlaygroundPage() {
             onChange={(e) => setParams({ ...params, filename: e.target.value })}
           />
 
-          <label htmlFor="pg-from">日期范围（含边界）</label>
+          <label htmlFor="pg-from">日期范围（含边界，YYYY-MM-DD）</label>
           <div className="row">
             <input
               id="pg-from"
-              type="date"
+              placeholder="起始，如 2026-01-01"
               value={params.dateFrom}
               onChange={(e) => setParams({ ...params, dateFrom: e.target.value })}
             />
             <input
-              type="date"
+              placeholder="截止，如 2026-12-31"
               value={params.dateTo}
               onChange={(e) => setParams({ ...params, dateTo: e.target.value })}
             />

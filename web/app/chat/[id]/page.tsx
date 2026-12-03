@@ -16,6 +16,7 @@ interface ConversationMessage {
   role: 'user' | 'assistant';
   content: string;
   sources: SourceRef[] | null;
+  createdAt: string;
 }
 
 interface ConversationDetail {
@@ -54,6 +55,20 @@ function messageText(message: ChatUIMessage): string {
   return (message.parts ?? [])
     .map((p) => (p.type === 'text' ? p.text : ''))
     .join('');
+}
+
+/** 消息时间：今天只显时分，更早补年月日 */
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return sameDay
+    ? hm
+    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hm}`;
 }
 
 /**
@@ -125,6 +140,15 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
   const [hasMore, setHasMore] = useState(!!conversation.hasMore);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // 已落库消息的发送时间（useChat 的流式消息没有持久化时间，不强行显示）
+  const timeMap = useMemo(
+    () =>
+      Object.fromEntries(
+        [...older, ...conversation.messages].map((m) => [m.id, m.createdAt] as const),
+      ),
+    [older, conversation.messages],
+  );
 
   const transport = useMemo(() => {
     const prefs = loadChatPrefs();
@@ -208,11 +232,13 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           <div className="sources">
             <button className="inline secondary" onClick={() => void copyText(text)}>复制</button>
             {sources.length > 0 && (
-              <span style={{ marginLeft: 8 }}>
-                引用来源：{sources.map((s) => `《${s.filename}》`).join(' ')}
-              </span>
+              <span>引用来源：{sources.map((s) => `《${s.filename}》`).join(' ')}</span>
             )}
+            {timeMap[message.id] && <span className="msg-time">{formatTime(timeMap[message.id])}</span>}
           </div>
+        )}
+        {message.role === 'user' && timeMap[message.id] && (
+          <div className="msg-time">{formatTime(timeMap[message.id])}</div>
         )}
       </div>
     );
@@ -313,15 +339,19 @@ function StaticMessage({
             <div className="sources">
               <button className="inline secondary" onClick={() => onCopy(message.content)}>复制</button>
               {(message.sources ?? []).length > 0 && (
-                <span style={{ marginLeft: 8 }}>
+                <span>
                   引用来源：{(message.sources ?? []).map((s) => `《${s.filename}》`).join(' ')}
                 </span>
               )}
+              <span className="msg-time">{formatTime(message.createdAt)}</span>
             </div>
           )}
         </>
       ) : (
-        message.content
+        <>
+          {message.content}
+          <div className="msg-time">{formatTime(message.createdAt)}</div>
+        </>
       )}
     </div>
   );

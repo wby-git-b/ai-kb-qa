@@ -12,7 +12,7 @@ function applyTheme(theme: Theme) {
   else root.setAttribute('data-theme', theme);
 }
 
-export default function TopBar({ email }: { email?: string | null }) {
+export default function TopBar({ email, name }: { email?: string | null; name?: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const [theme, setTheme] = useState<Theme>('system');
@@ -60,7 +60,8 @@ export default function TopBar({ email }: { email?: string | null }) {
         </button>
         {email ? (
           <>
-            <span className="user-email" title={email}>{email}</span>
+            {/* 优先展示昵称，邮箱放 tooltip（E2E 断言邮箱可见：无昵称的账号回退邮箱） */}
+            <span className="user-email" title={email}>{name || email}</span>
             <button className="inline secondary" onClick={logout}>退出</button>
           </>
         ) : (

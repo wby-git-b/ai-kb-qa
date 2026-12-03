@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getSessionUser } from '@/lib/auth';
+import { prisma } from '@/lib/db';
 import TopBar from '@/components/top-bar';
 import { ToastProvider } from '@/components/toast';
 import { ConfirmProvider } from '@/components/confirm';
@@ -11,13 +12,20 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const user = await getSessionUser();
+  const session = await getSessionUser();
+  // 顶栏展示昵称（缺省回退邮箱）；单条主键查询，量级可控
+  const user = session
+    ? await prisma.user.findUnique({
+        where: { id: session.userId },
+        select: { email: true, name: true },
+      })
+    : null;
   return (
     <html lang="zh-CN">
       <body>
         <ToastProvider>
           <ConfirmProvider>
-            <TopBar email={user?.email ?? null} />
+            <TopBar email={user?.email ?? null} name={user?.name ?? null} />
             {children}
           </ConfirmProvider>
         </ToastProvider>

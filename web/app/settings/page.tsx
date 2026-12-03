@@ -14,6 +14,15 @@ interface Me {
 
 const DEFAULT_PREFS: ChatPrefs = { mode: 'auto', topK: 5 };
 
+/** 密码强度提示：长度为主、字符多样性加成 */
+function passwordStrength(pw: string): { label: string; color: string } | null {
+  if (!pw) return null;
+  const variety = [/[a-z]/, /[A-Z]/, /\d/, /[^\w]/].filter((r) => r.test(pw)).length;
+  if (pw.length < 8) return { label: '强度：弱（至少 8 位）', color: 'var(--err)' };
+  if (pw.length >= 12 && variety >= 2) return { label: '强度：强', color: 'var(--ok)' };
+  return { label: '强度：中（建议 12 位以上、混合大小写与数字）', color: 'var(--muted)' };
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const toast = useToast();
@@ -54,6 +63,8 @@ export default function SettingsPage() {
       });
       setMe(updated);
       toast('ok', '昵称已更新');
+      // 顶栏昵称来自服务端 layout，刷新让新昵称立刻生效
+      router.refresh();
     } catch (err) {
       toast('err', (err as Error).message);
     } finally {
@@ -151,6 +162,15 @@ export default function SettingsPage() {
           value={pwd.next}
           onChange={(e) => setPwd({ ...pwd, next: e.target.value })}
         />
+        {passwordStrength(pwd.next) && (
+          <div
+            className="hint"
+            style={{ color: passwordStrength(pwd.next)!.color }}
+            aria-live="polite"
+          >
+            {passwordStrength(pwd.next)!.label}
+          </div>
+        )}
         <label htmlFor="pwd-confirm">确认新密码</label>
         <div className="row">
           <input

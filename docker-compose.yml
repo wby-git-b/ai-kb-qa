@@ -44,6 +44,8 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:?请先在 .env 中设置 AUTH_SECRET（>=32 字符）}
       ACCESS_TTL_SECONDS: ${ACCESS_TTL_SECONDS:-900}
       REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-7}
+      # 纯 HTTP 部署（无 TLS）需在 .env 设 COOKIE_SECURE=false，否则登录态无法保持
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       # 不配 OPENAI_API_KEY 则自动启用离线 Mock 模型
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}

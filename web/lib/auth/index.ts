@@ -34,10 +34,15 @@ function sessionConfig(): SessionConfig {
 }
 
 function baseCookie(maxAge: number) {
+  // COOKIE_SECURE 显式开关：默认 production 即开启；
+  // 纯 HTTP 自托管（无 TLS 的演示机）需显式设 false，否则浏览器不回传 cookie
+  const flag = process.env.COOKIE_SECURE;
+  const secure =
+    flag !== undefined && flag !== '' ? flag === 'true' : process.env.NODE_ENV === 'production';
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure,
     maxAge,
   };
 }

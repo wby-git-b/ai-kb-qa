@@ -19,6 +19,11 @@ import { CASES, FIXTURES } from './fixtures';
 
 const TOP_K = 4;
 
+/** 评测报告会进 git：内部网关的模型 ID 脱敏后写入 */
+function redactModelName(model: string): string {
+  return /^[^/]+\//i.test(model) ? '真实 LLM（模型名已脱敏）' : model;
+}
+
 async function setupFixtures(userId: string): Promise<string> {
   let kb = await prisma.knowledgeBase.findFirst({
     where: { ownerId: userId, name: 'eval-fixture' },
@@ -105,7 +110,7 @@ async function main() {
 
 - 时间：${new Date().toISOString()}
 - 检索：top-${TOP_K}，embedding=${process.env.EMBEDDING_PROVIDER ?? 'mock'}（dim ${process.env.EMBEDDING_DIM ?? 1536}）
-- 生成：${useRealLLM ? process.env.LLM_MODEL : 'mock（跳过回答评测）'}
+- 生成：${useRealLLM ? redactModelName(process.env.LLM_MODEL ?? '') : 'mock（跳过回答评测）'}
 
 ## 汇总
 

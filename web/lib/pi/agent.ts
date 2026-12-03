@@ -67,7 +67,7 @@ export async function runPiAgent(params: RunPiAgentParams): Promise<RunPiAgentRe
   });
   await resourceLoader.reload();
 
-  const tools = createKbTools({
+  const { tools } = createKbTools({
     userId: params.userId,
     knowledgeBaseId: params.knowledgeBaseId,
     topK: params.topK ?? Number(env.RAG_TOP_K ?? 4),

@@ -31,6 +31,7 @@ export class SourceRefCollector {
         snippet: chunk.content.slice(0, 120),
         startOffset: chunk.startOffset,
         endOffset: chunk.endOffset,
+        docCreatedAt: chunk.docCreatedAt ?? null,
       };
       this.refs.push(ref);
       this.indexByChunkId.set(chunk.chunkId, this.refs.length - 1);

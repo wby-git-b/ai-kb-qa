@@ -64,4 +64,10 @@ export { cosineSimilarity, fnv1a, mockEmbed, mockEmbedOne } from './embedding';
 
 export { SourceRefCollector, type NumberedSource } from './sources';
 
+export {
+  DEFAULT_TOOL_RESULT_MAX_CHARS,
+  DEFAULT_TURN_BUDGET_CHARS,
+  ToolResultBudget,
+} from './tool-budget';
+
 export { normalizeText } from './text';

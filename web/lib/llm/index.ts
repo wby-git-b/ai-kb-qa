@@ -62,7 +62,8 @@ function composeMockAnswer(options: unknown): string {
   const question = asText([...prompt].reverse().find((m) => m.role === 'user')?.content);
 
   const sources: Array<{ filename: string; content: string }> = [];
-  const blockRe = /【\d+】《([^》]+)》#\d+\n([\s\S]*?)(?=【\d+】《|$)/g;
+  // 头部可能带（入库 日期）后缀，正则需兼容
+  const blockRe = /【\d+】《([^》]+)》#\d+(?:（[^）]*）)?\n([\s\S]*?)(?=【\d+】《|$)/g;
   let match: RegExpExecArray | null;
   while ((match = blockRe.exec(system)) !== null) {
     sources.push({ filename: match[1], content: match[2].trim() });

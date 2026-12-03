@@ -13,6 +13,7 @@ interface ChunkRow {
   score: number;
   startOffset: number | null;
   endOffset: number | null;
+  docCreatedAt: Date;
 }
 
 export interface RetrieveFilters {
@@ -57,7 +58,7 @@ export async function retrieve(
 
   const rows = await prisma.$queryRaw<ChunkRow[]>`
     SELECT c.id, c.content, c."chunkIndex", c."documentId", d.filename,
-           c."startOffset", c."endOffset",
+           c."startOffset", c."endOffset", d."createdAt" AS "docCreatedAt",
            1 - (c.embedding <=> ${vecLiteral}::vector) AS score
     FROM "Chunk" c
     JOIN "Document" d ON d.id = c."documentId"
@@ -83,6 +84,7 @@ export async function retrieve(
       score: Number(row.score),
       startOffset: row.startOffset,
       endOffset: row.endOffset,
+      docCreatedAt: row.docCreatedAt.toISOString(),
     }))
     // 低分噪声直接丢弃，避免把不相关资料塞进 prompt
     .filter((chunk) => chunk.score >= env.RAG_MIN_SCORE);

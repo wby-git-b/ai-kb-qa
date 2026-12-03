@@ -12,7 +12,7 @@ function cacheKey(text: string, provider: string, dimensions: number): string {
   return `emb:${hash}`;
 }
 
-/** 真实 embedding：OpenAI 兼容 /embeddings（AI SDK embedMany） */
+/** 真实 embedding：OpenAI 兼容 /embeddings（AI SDK embedMany），瞬时故障带退避重试 */
 async function realEmbed(texts: string[], dimensions: number): Promise<number[][]> {
   const env = getServiceConfig();
   const { embedMany } = await import('ai');
@@ -23,16 +23,31 @@ async function realEmbed(texts: string[], dimensions: number): Promise<number[][
     baseURL: env.OPENAI_BASE_URL,
     apiKey: env.OPENAI_API_KEY ?? '',
   });
-  const { embeddings } = await embedMany({
-    model: provider.textEmbeddingModel(env.EMBEDDING_MODEL),
-    values: texts,
-  });
-  return embeddings.map((vec) => {
-    if (vec.length !== dimensions) {
-      throw new Error(`Embedding 维度不一致：期望 ${dimensions}，实际 ${vec.length}`);
+
+  const MAX_RETRIES = 2;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const { embeddings } = await embedMany({
+        model: provider.textEmbeddingModel(env.EMBEDDING_MODEL),
+        values: texts,
+      });
+      return embeddings.map((vec) => {
+        if (vec.length !== dimensions) {
+          throw new Error(`Embedding 维度不一致：期望 ${dimensions}，实际 ${vec.length}`);
+        }
+        return vec;
+      });
+    } catch (err) {
+      lastError = err;
+      // 维度不一致是配置问题，重试无意义
+      if (err instanceof Error && err.message.includes('维度不一致')) throw err;
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      }
     }
-    return vec;
-  });
+  }
+  throw lastError;
 }
 
 async function embedTextsWithCache(

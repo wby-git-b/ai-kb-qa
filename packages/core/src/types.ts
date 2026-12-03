@@ -9,6 +9,8 @@ export interface RetrievedChunk {
   score: number;
   startOffset: number | null;
   endOffset: number | null;
+  /** 文档入库时间（ISO），用于提示资料时效 */
+  docCreatedAt?: string | null;
 }
 
 /** 对话历史中的一条消息 */
@@ -26,6 +28,8 @@ export interface SourceRef {
   snippet: string;
   startOffset: number | null;
   endOffset: number | null;
+  /** 文档入库时间（ISO），用于提示资料时效 */
+  docCreatedAt?: string | null;
 }
 
 export interface ChunkBlock {

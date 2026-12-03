@@ -2,6 +2,8 @@
 export interface RetrievedChunk {
   chunkId: string;
   documentId: string;
+  /** 所属知识库；全库检索时用它定位引用回跳目标 */
+  knowledgeBaseId?: string | null;
   filename: string;
   chunkIndex: number;
   content: string;
@@ -23,6 +25,8 @@ export interface ChatTurn {
 export interface SourceRef {
   chunkId: string;
   documentId: string;
+  /** 所属知识库；缺失时前端只能退回知识库列表 */
+  knowledgeBaseId?: string | null;
   filename: string;
   score: number;
   snippet: string;

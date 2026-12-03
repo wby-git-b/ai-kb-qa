@@ -16,7 +16,17 @@ a { color: var(--accent); text-decoration: none; }
 .topbar h1 { font-size: 16px; margin: 0; font-weight: 600; }
 .topbar a { color: var(--muted); font-size: 14px; }
 .topbar a:hover, .topbar a.active { color: var(--accent); }
-.topbar .right { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+.topbar .right { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); min-width: 0; }
+.topbar .right > * { min-width: 0; }
+/* 邮箱可能很长：允许省略，避免窄屏把顶栏撑出横向滚动 */
+.topbar .right .user-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+
+/* 窄屏：顶栏换行，导航不再挤压 */
+@media (max-width: 560px) {
+  .topbar { padding: 10px 12px; gap: 10px 12px; flex-wrap: wrap; }
+  .topbar .right { margin-left: 0; width: 100%; justify-content: space-between; }
+  .topbar .right .user-email { max-width: none; }
+}
 .wrap { max-width: 1100px; margin: 20px auto; padding: 0 16px; }
 .card {
   background: var(--card); border: 1px solid var(--line);

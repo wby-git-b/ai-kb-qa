@@ -13,6 +13,18 @@ const chunk = (id: string, content = '内容'): RetrievedChunk => ({
 });
 
 describe('SourceRefCollector', () => {
+  it('保留知识库 ID，供全库检索时的引用回跳定位', () => {
+    const c = new SourceRefCollector();
+    const [numbered] = c.push([{ ...chunk('a'), knowledgeBaseId: 'kb-1' }]);
+    expect(numbered.ref.knowledgeBaseId).toBe('kb-1');
+  });
+
+  it('分块缺少知识库 ID 时退化为 null，不抛错', () => {
+    const c = new SourceRefCollector();
+    const [numbered] = c.push([chunk('a')]);
+    expect(numbered.ref.knowledgeBaseId).toBeNull();
+  });
+
   it('首次检索按顺序从 1 开始编号', () => {
     const c = new SourceRefCollector();
     const numbered = c.push([chunk('a'), chunk('b')]);

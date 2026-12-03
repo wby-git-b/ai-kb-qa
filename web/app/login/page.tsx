@@ -7,8 +7,8 @@ import { useState } from 'react';
 export default function LoginPage() {
   const router = useRouter();
   const search = useSearchParams();
-  const [email, setEmail] = useState('demo@ai.com');
-  const [password, setPassword] = useState('12345678');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -40,9 +40,22 @@ export default function LoginPage() {
       <form className="card" onSubmit={submit}>
         <h2>登录</h2>
         <label htmlFor="email">邮箱</label>
-        <input id="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input
+          id="email"
+          type="email"
+          autoComplete="username"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
         <label htmlFor="password">密码</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
         <button disabled={busy}>{busy ? '登录中…' : '登录'}</button>
         {error && <div className="status err">{error}</div>}
         <div className="hint">

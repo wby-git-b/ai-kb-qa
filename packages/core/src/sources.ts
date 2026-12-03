@@ -26,6 +26,7 @@ export class SourceRefCollector {
       const ref: SourceRef = {
         chunkId: chunk.chunkId,
         documentId: chunk.documentId,
+        knowledgeBaseId: chunk.knowledgeBaseId ?? null,
         filename: chunk.filename,
         score: Number(chunk.score.toFixed(4)),
         snippet: chunk.content.slice(0, 120),

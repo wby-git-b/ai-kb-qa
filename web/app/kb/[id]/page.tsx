@@ -63,6 +63,9 @@ export default function KbDetailPage() {
   const [dragOver, setDragOver] = useState(false);
   const markRef = useRef<HTMLElement>(null);
   const [role, setRole] = useState<'owner' | 'editor' | 'viewer'>('viewer');
+  // 权限未加载完 / 加载失败时不能按「只读」渲染，否则会把无权访问伪装成正常空库
+  const [roleLoaded, setRoleLoaded] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
@@ -82,9 +85,17 @@ export default function KbDetailPage() {
   useEffect(() => {
     void loadMembers();
     api<{ role: 'owner' | 'editor' | 'viewer' }>(`/kb/${kbId}`)
-      .then((kb) => setRole(kb.role))
-      .catch(() => undefined);
-  }, [kbId, loadMembers]);
+      .then((kb) => {
+        setRole(kb.role);
+        setRoleLoaded(true);
+        setAccessError(null);
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : '加载失败';
+        setAccessError(message);
+        if (message.includes('未登录')) router.push('/login');
+      });
+  }, [kbId, loadMembers, router]);
 
   const loadDocs = useCallback(async () => {
     try {
@@ -134,14 +145,19 @@ export default function KbDetailPage() {
         setStatus(`解析入库中（${done}/${total}）：${file.name}`);
         const form = new FormData();
         form.append('file', file);
-        const doc = await apiUpload<Doc>(`/kb/${kbId}/documents`, form, (pct) => {
-          setUploadPct(pct);
-          setStatus(`上传中（${done}/${total}）：${file.name} ${pct}%`);
-        });
+        const doc = await apiUpload<Doc & { replacedCount?: number }>(
+          `/kb/${kbId}/documents`,
+          form,
+          (pct) => {
+            setUploadPct(pct);
+            setStatus(`上传中（${done}/${total}）：${file.name} ${pct}%`);
+          },
+        );
         setUploadPct(null);
+        const replaced = doc.replacedCount ? '（已替换同名旧版本）' : '';
         summaries.push(
           doc.status === 'READY'
-            ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
+            ? `${doc.filename} 已入库${replaced}：${doc.chunkCount} 个分块`
             : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
         );
       }
@@ -269,6 +285,31 @@ export default function KbDetailPage() {
         </mark>
         {text.slice(active.endOffset)}
       </pre>
+    );
+  }
+
+  if (!roleLoaded) {
+    return (
+      <div className="wrap">
+        {accessError ? (
+          <div className="card">
+            <h2>
+              <Link href="/kb">知识库</Link> / 无法访问
+            </h2>
+            <div className="status err">
+              该知识库不存在，或你没有访问权限。
+            </div>
+            <Link className="inline secondary" href="/kb">返回知识库列表</Link>
+          </div>
+        ) : (
+          <div className="card">
+            <h2>
+              <Link href="/kb">知识库</Link> / 文档管理
+            </h2>
+            <div className="hint">正在加载知识库…</div>
+          </div>
+        )}
+      </div>
     );
   }
 

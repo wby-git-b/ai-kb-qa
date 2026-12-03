@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/client';
+import { buildCitationHref } from '@/lib/citation';
 import type { RetrievedChunk } from '@ai-kb/core';
 
 interface RetrieveResult {
@@ -155,7 +156,10 @@ export default function PlaygroundPage() {
                     <span className="spacer" />
                     <Link
                       className="cite"
-                      href={`/kb/${kbId}?doc=${c.documentId}&chunk=${c.chunkId}`}
+                      href={buildCitationHref(kbId, {
+                        documentId: c.documentId,
+                        chunkId: c.chunkId,
+                      })}
                       target="_blank"
                       title="跳转原文并高亮"
                     >

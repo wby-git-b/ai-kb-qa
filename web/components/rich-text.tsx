@@ -1,16 +1,14 @@
 'use client';
 
 import { memo, type ReactNode } from 'react';
+import { buildCitationHref } from '@/lib/citation';
 import type { SourceRef } from '@/lib/types';
 
 /** 引用角标：只显示编号（文件名放 tooltip），点击跳原文高亮 */
 function renderCite(n: string, sources: SourceRef[], kbId: string | null, key: string) {
   const src = sources[Number(n) - 1];
   if (!src) return <span key={key}>【{n}】</span>;
-  const href =
-    kbId && src.documentId
-      ? `/kb/${kbId}?doc=${src.documentId}&chunk=${src.chunkId}`
-      : '/kb';
+  const href = buildCitationHref(kbId, src);
   return (
     <a
       key={key}

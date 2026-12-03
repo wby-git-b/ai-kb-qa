@@ -122,7 +122,9 @@ export const POST = withRoute(
     }
 
     // 同名替换（增量更新）：同库同名文档视为同一份资料的新版本，旧版连同分块一并删除
-    await prisma.document.deleteMany({ where: { knowledgeBaseId: id, filename } });
+    const replaced = await prisma.document.deleteMany({
+      where: { knowledgeBaseId: id, filename },
+    });
 
     // content 在创建时落库：入库失败后可凭原文重试，不依赖上传方再传一次
     const document = await prisma.document.create({
@@ -141,6 +143,7 @@ export const POST = withRoute(
     await ingestDocument({ documentId: document.id, knowledgeBaseId: id, text });
 
     const result = await prisma.document.findUnique({ where: { id: document.id } });
-    return jsonOk(result, 201);
+    // replacedCount 让前端能明确提示"覆盖旧版本"，而不是和新上传长得一模一样
+    return jsonOk({ ...result, replacedCount: replaced.count }, 201);
   },
 );

@@ -55,7 +55,7 @@ export default function TopBar({ email }: { email?: string | null }) {
         </button>
         {email ? (
           <>
-            <span>{email}</span>
+            <span className="user-email" title={email}>{email}</span>
             <button className="inline secondary" onClick={logout}>退出</button>
           </>
         ) : (

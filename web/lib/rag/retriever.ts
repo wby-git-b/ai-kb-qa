@@ -10,6 +10,7 @@ interface ChunkRow {
   content: string;
   chunkIndex: number;
   documentId: string;
+  knowledgeBaseId: string;
   filename: string;
   score: number;
   startOffset: number | null;
@@ -83,7 +84,7 @@ async function retrieveInner(
     : Prisma.empty;
 
   const rows = await prisma.$queryRaw<ChunkRow[]>`
-    SELECT c.id, c.content, c."chunkIndex", c."documentId", d.filename,
+    SELECT c.id, c.content, c."chunkIndex", c."documentId", c."knowledgeBaseId", d.filename,
            c."startOffset", c."endOffset", d."createdAt" AS "docCreatedAt",
            1 - (c.embedding <=> ${vecLiteral}::vector) AS score
     FROM "Chunk" c
@@ -110,6 +111,7 @@ async function retrieveInner(
     .map((row) => ({
       chunkId: row.id,
       documentId: row.documentId,
+      knowledgeBaseId: row.knowledgeBaseId,
       filename: row.filename,
       chunkIndex: row.chunkIndex,
       content: row.content,

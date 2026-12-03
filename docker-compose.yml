@@ -31,6 +31,9 @@ services:
       context: .
       args:
         REGISTRY_PREFIX: ${REGISTRY_PREFIX:-docker.m.daocloud.io/}
+    # 预构建镜像可直接 docker load 后 up（跳过 build，适合小内存机器）；
+    # 本地开发时镜像不存在则自动回落到上面的 build
+    image: ai-kb-qa:latest
     ports:
       - "3000:3000"
     environment:

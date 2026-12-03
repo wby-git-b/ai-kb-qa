@@ -1,105 +1,140 @@
-import { NextResponse } from 'next/server';
-import { getSessionUser, requireKb, unauthorized } from '@/lib/auth';
+import { BadRequestError, BlockedUrlError } from '@ai-kb/core';
+import { requireKb, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { getServiceConfig } from '@/lib/env';
+import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import {
-  extractTextFromBuffer,
+  ALLOWED_UPLOAD_EXTENSIONS,
+  ALLOWED_UPLOAD_MIME_TYPES,
+  decodeText,
+  extensionOf,
   extractTextFromPdf,
   extractTextFromUrl,
 } from '@/lib/parse/extract';
 import { ingestDocument } from '@/lib/rag/ingest';
+import { enforceNamed } from '@/lib/ratelimit';
 
 export const dynamic = 'force-dynamic';
-
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const maxDuration = 120;
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: Request, { params }: Params) {
-  const user = await getSessionUser();
-  if (!user) return unauthorized();
-  const { id } = await params;
-  try {
+export const GET = withRoute(
+  'GET /api/kb/:id/documents',
+  async (_meta, _req: Request, { params }: Params) => {
+    const user = await requireUser();
+    const { id } = await params;
     await requireKb(user.userId, id);
+
     const documents = await prisma.document.findMany({
       where: { knowledgeBaseId: id },
       orderBy: { createdAt: 'desc' },
     });
-    return NextResponse.json(documents);
-  } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 404 });
-  }
-}
+    return jsonOk(documents);
+  },
+);
 
 /**
- * 入库接口：multipart 上传文件（.txt/.md/.pdf ≤2MB）
- * 或表单字段 url=网页地址（cheerio 抽正文）。同步走完入库流水线。
+ * 入库：multipart 文件（.txt/.md/.pdf）或表单字段 url=网页地址。
+ * 同步跑完分块 + 向量化；解析/校验失败返回 400，不会落一条坏数据。
  */
-export async function POST(req: Request, { params }: Params) {
-  const user = await getSessionUser();
-  if (!user) return unauthorized();
-  const { id } = await params;
-  try {
+export const POST = withRoute(
+  'POST /api/kb/:id/documents',
+  async (_meta, req: Request, { params }: Params) => {
+    assertSameOrigin(req);
+    const env = getServiceConfig();
+    const user = await requireUser();
+    const { id } = await params;
     await requireKb(user.userId, id);
-  } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 404 });
-  }
+    await enforceNamed('kb:upload', user.userId, 'upload');
 
-  const form = await req.formData();
-  const url = form.get('url');
+    const form = await req.formData();
+    const urlField = form.get('url');
 
-  let filename: string;
-  let mimeType: string;
-  let sizeBytes: number;
-  let text: string;
-  let source = 'upload';
-  let sourceUrl: string | null = null;
+    let filename: string;
+    let mimeType: string;
+    let sizeBytes: number;
+    let text: string;
+    let source = 'upload';
+    let sourceUrl: string | null = null;
 
-  try {
-    if (typeof url === 'string' && url.trim()) {
-      sourceUrl = url.trim();
-      text = await extractTextFromUrl(sourceUrl);
-      source = 'url';
-      filename = new URL(sourceUrl).hostname + '.html';
-      mimeType = 'text/html';
-      sizeBytes = text.length;
-    } else {
-      const file = form.get('file');
-      if (!(file instanceof File)) {
-        return NextResponse.json({ error: '请选择文件或提供 url' }, { status: 400 });
+    try {
+      if (typeof urlField === 'string' && urlField.trim()) {
+        sourceUrl = urlField.trim();
+        text = await extractTextFromUrl(sourceUrl, { maxBytes: env.FETCH_MAX_BYTES });
+        source = 'url';
+        filename = `${new URL(sourceUrl).hostname}.html`;
+        mimeType = 'text/html';
+        sizeBytes = Buffer.byteLength(text, 'utf8');
+      } else {
+        const file = form.get('file');
+        if (!(file instanceof File)) {
+          throw new BadRequestError('请选择文件或提供 url');
+        }
+
+        filename = file.name || 'untitled.txt';
+        const ext = extensionOf(filename);
+        if (
+          !ALLOWED_UPLOAD_EXTENSIONS.includes(
+            ext as (typeof ALLOWED_UPLOAD_EXTENSIONS)[number],
+          )
+        ) {
+          throw new BadRequestError('仅支持 .txt / .md / .pdf 文件', 'unsupported_file_type');
+        }
+        if (file.size === 0) {
+          throw new BadRequestError('文件内容为空');
+        }
+        if (file.size > env.MAX_UPLOAD_BYTES) {
+          throw new BadRequestError(
+            `文件不能超过 ${Math.round(env.MAX_UPLOAD_BYTES / 1024 / 1024)}MB`,
+            'file_too_large',
+          );
+        }
+
+        mimeType = file.type || 'text/plain';
+        const mimeOk = ALLOWED_UPLOAD_MIME_TYPES.includes(
+          mimeType as (typeof ALLOWED_UPLOAD_MIME_TYPES)[number],
+        );
+        if (file.type && !mimeOk) {
+          throw new BadRequestError(`不支持的文件类型：${file.type}`, 'unsupported_file_type');
+        }
+
+        sizeBytes = file.size;
+        const buf = Buffer.from(await file.arrayBuffer());
+        text = ext === '.pdf' ? await extractTextFromPdf(buf) : decodeText(buf);
       }
-      filename = file.name || 'untitled.txt';
-      mimeType = file.type || 'text/plain';
-      sizeBytes = file.size;
-      if (file.size > MAX_FILE_BYTES) {
-        return NextResponse.json({ error: '文件不能超过 2MB' }, { status: 400 });
+    } catch (err) {
+      if (err instanceof BadRequestError) throw err;
+      // SSRF 拦截单独给错误码，与"文档解析失败"区分开，便于排查
+      if (err instanceof BlockedUrlError) {
+        throw new BadRequestError(err.message, 'unsafe_url');
       }
-      const buf = Buffer.from(await file.arrayBuffer());
-      text = filename.toLowerCase().endsWith('.pdf')
-        ? await extractTextFromPdf(buf)
-        : extractTextFromBuffer(buf);
+      // 解析类错误（PDF 损坏等）统一 400，不泄露内部细节
+      throw new BadRequestError(
+        `解析失败：${err instanceof Error ? err.message : '未知错误'}`,
+        'parse_failed',
+      );
     }
-  } catch (err) {
-    return NextResponse.json({ error: `解析失败：${(err as Error).message}` }, { status: 400 });
-  }
 
-  if (!text) {
-    return NextResponse.json({ error: '文档内容为空' }, { status: 400 });
-  }
+    if (!text.trim()) {
+      throw new BadRequestError('文档内容为空');
+    }
 
-  const document = await prisma.document.create({
-    data: {
-      knowledgeBaseId: id,
-      filename,
-      mimeType,
-      sizeBytes,
-      source,
-      sourceUrl,
-      status: 'PROCESSING',
-    },
-  });
+    const document = await prisma.document.create({
+      data: {
+        knowledgeBaseId: id,
+        filename,
+        mimeType,
+        sizeBytes,
+        source,
+        sourceUrl,
+        status: 'PROCESSING',
+      },
+    });
 
-  await ingestDocument({ documentId: document.id, knowledgeBaseId: id, text });
+    await ingestDocument({ documentId: document.id, knowledgeBaseId: id, text });
 
-  const result = await prisma.document.findUnique({ where: { id: document.id } });
-  return NextResponse.json(result, { status: 201 });
-}
+    const result = await prisma.document.findUnique({ where: { id: document.id } });
+    return jsonOk(result, 201);
+  },
+);

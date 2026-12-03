@@ -1,55 +1,26 @@
 {
   "name": "ai-kb-qa",
-  "version": "0.1.0",
-  "description": "AI 知识库问答服务：知识库管理 + RAG 检索 + SSE 流式问答",
+  "version": "0.2.0",
   "private": true,
+  "description": "AI 知识库问答（RAG）：Next.js 全栈 + 共享核心包",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=20.11"
   },
+  "workspaces": [
+    "packages/*",
+    "web"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/main.js",
-    "dev": "tsx watch src/main.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
-    "prisma:generate": "prisma generate",
-    "prisma:validate": "prisma validate",
-    "prisma:deploy": "prisma migrate deploy",
-    "prisma:push": "prisma db push"
-  },
-  "dependencies": {
-    "@nestjs/common": "^12.6.3",
-    "@nestjs/config": "^12.1.1",
-    "@nestjs/core": "^12.6.3",
-    "@nestjs/jwt": "^12.0.5",
-    "@nestjs/passport": "^12.0.0",
-    "@nestjs/platform-express": "^12.6.3",
-    "@prisma/client": "6.19.3",
-    "bcryptjs": "^3.0.3",
-    "class-transformer": "^0.5.1",
-    "class-validator": "^0.15.1",
-    "ioredis": "^6.1.0",
-    "passport": "^0.7.0",
-    "passport-jwt": "^4.0.1",
-    "prisma": "6.19.3",
-    "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
-  },
-  "devDependencies": {
-    "@nestjs/testing": "^12.6.3",
-    "@types/express": "^5.0.5",
-    "@types/jest": "^29.5.14",
-    "@types/multer": "^2.3.0",
-    "@types/node": "^22.15.3",
-    "@types/passport-jwt": "^4.0.1",
-    "@types/supertest": "^6.0.2",
-    "jest": "^29.7.0",
-    "supertest": "^7.1.0",
-    "ts-jest": "^29.3.2",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.19.3",
-    "typescript": "^5.8.3"
+    "dev": "npm run dev --workspace web",
+    "build": "npm run build --workspace web",
+    "start": "npm run start --workspace web",
+    "test": "npm run test --workspace web",
+    "test:watch": "npm run test:watch --workspace web",
+    "typecheck": "npm run typecheck --workspace web",
+    "eval": "npm run eval --workspace web",
+    "prisma:generate": "npm run prisma:generate --workspace web",
+    "prisma:deploy": "npm run prisma:deploy --workspace web",
+    "prisma:migrate": "npm run prisma:migrate --workspace web"
   }
 }

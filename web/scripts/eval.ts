@@ -9,12 +9,12 @@
 import { streamText } from 'ai';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { hashPassword } from '../lib/auth';
+import { buildChatMessages } from '@ai-kb/core';
 import { prisma } from '../lib/db';
 import { getModel } from '../lib/llm';
-import { buildChatMessages } from '../lib/rag/prompt-builder';
-import { retrieve } from '../lib/rag/retriever';
+import { hashPassword } from '../lib/password';
 import { ingestDocument } from '../lib/rag/ingest';
+import { retrieve } from '../lib/rag/retriever';
 import { CASES, FIXTURES } from './fixtures';
 
 const TOP_K = 4;

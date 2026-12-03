@@ -1,46 +1,43 @@
-import { NextResponse } from 'next/server';
-import { getSessionUser, requireKb, unauthorized } from '@/lib/auth';
+import { NotFoundError } from '@ai-kb/core';
+import { requireKb, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ id: string; docId: string }> };
 
 /** 文档详情（含分块与偏移量，供原文查看器高亮跳转） */
-export async function GET(_req: Request, { params }: Params) {
-  const user = await getSessionUser();
-  if (!user) return unauthorized();
-  const { id, docId } = await params;
-  try {
+export const GET = withRoute(
+  'GET /api/kb/:id/documents/:docId',
+  async (_meta, _req: Request, { params }: Params) => {
+    const user = await requireUser();
+    const { id, docId } = await params;
     await requireKb(user.userId, id);
+
     const document = await prisma.document.findFirst({
       where: { id: docId, knowledgeBaseId: id },
       include: { chunks: { orderBy: { chunkIndex: 'asc' } } },
     });
-    if (!document) {
-      return NextResponse.json({ error: '文档不存在' }, { status: 404 });
-    }
-    return NextResponse.json(document);
-  } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 404 });
-  }
-}
+    if (!document) throw new NotFoundError('文档不存在');
+    return jsonOk(document);
+  },
+);
 
-export async function DELETE(_req: Request, { params }: Params) {
-  const user = await getSessionUser();
-  if (!user) return unauthorized();
-  const { id, docId } = await params;
-  try {
+export const DELETE = withRoute(
+  'DELETE /api/kb/:id/documents/:docId',
+  async (_meta, req: Request, { params }: Params) => {
+    assertSameOrigin(req);
+    const user = await requireUser();
+    const { id, docId } = await params;
     await requireKb(user.userId, id);
+
     const document = await prisma.document.findFirst({
       where: { id: docId, knowledgeBaseId: id },
     });
-    if (!document) {
-      return NextResponse.json({ error: '文档不存在' }, { status: 404 });
-    }
+    if (!document) throw new NotFoundError('文档不存在');
+
     await prisma.document.delete({ where: { id: docId } });
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 404 });
-  }
-}
+    return jsonOk({ ok: true });
+  },
+);

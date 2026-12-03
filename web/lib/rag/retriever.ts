@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
+import type { RetrievedChunk } from '@ai-kb/core';
 import { prisma } from '../db';
+import { getServiceConfig } from '../env';
 import { embedQuery } from '../llm/embedding';
-import type { RetrievedChunk } from './prompt-builder';
 
 interface ChunkRow {
   id: string;
@@ -15,6 +16,8 @@ interface ChunkRow {
 }
 
 export interface RetrieveFilters {
+  /** 会话绑定的知识库；不传则检索该用户全部知识库 */
+  knowledgeBaseId?: string;
   /** 文件名模糊匹配（可用作目录/主题过滤，如"报销"或"docs/"） */
   filename?: string;
   /** 文档创建日期范围（YYYY-MM-DD），含边界 */
@@ -24,15 +27,16 @@ export interface RetrieveFilters {
 }
 
 /**
- * pgvector 余弦 top-k 检索（仅本人知识库；支持文件名/日期过滤）。
+ * pgvector 余弦 top-k 检索（仅本人知识库；支持知识库/文件名/日期过滤）。
  * vector 列是 Unsupported 类型，读走原生 SQL；camelCase 列名必须带双引号。
  */
 export async function retrieve(
   userId: string,
   question: string,
-  options: RetrieveFilters & { knowledgeBaseId?: string } = {},
+  options: RetrieveFilters = {},
 ): Promise<RetrievedChunk[]> {
-  const limit = options.topK ?? Number(process.env.RAG_TOP_K ?? 4);
+  const env = getServiceConfig();
+  const limit = options.topK ?? env.RAG_TOP_K;
   const queryVec = await embedQuery(question);
   const vecLiteral = `[${queryVec.join(',')}]`;
 
@@ -46,7 +50,9 @@ export async function retrieve(
     ? Prisma.sql`AND d."createdAt" >= ${new Date(options.dateFrom)}`
     : Prisma.empty;
   const dateToFilter = options.dateTo
-    ? Prisma.sql`AND d."createdAt" < ${new Date(options.dateTo).getTime() + 24 * 3600 * 1000}`
+    ? Prisma.sql`AND d."createdAt" < ${new Date(
+        new Date(options.dateTo).getTime() + 24 * 3600 * 1000,
+      )}`
     : Prisma.empty;
 
   const rows = await prisma.$queryRaw<ChunkRow[]>`
@@ -67,14 +73,17 @@ export async function retrieve(
     LIMIT ${limit}
   `;
 
-  return rows.map((row) => ({
-    chunkId: row.id,
-    documentId: row.documentId,
-    filename: row.filename,
-    chunkIndex: row.chunkIndex,
-    content: row.content,
-    score: Number(row.score),
-    startOffset: row.startOffset,
-    endOffset: row.endOffset,
-  }));
+  return rows
+    .map((row) => ({
+      chunkId: row.id,
+      documentId: row.documentId,
+      filename: row.filename,
+      chunkIndex: row.chunkIndex,
+      content: row.content,
+      score: Number(row.score),
+      startOffset: row.startOffset,
+      endOffset: row.endOffset,
+    }))
+    // 低分噪声直接丢弃，避免把不相关资料塞进 prompt
+    .filter((chunk) => chunk.score >= env.RAG_MIN_SCORE);
 }

@@ -70,6 +70,7 @@ model Document {
   createdAt       DateTime       @default(now())
 
   @@index([knowledgeBaseId])
+  @@index([knowledgeBaseId, createdAt])
 }
 
 model Chunk {
@@ -101,6 +102,7 @@ model Conversation {
   updatedAt       DateTime  @updatedAt
 
   @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 enum MessageRole {

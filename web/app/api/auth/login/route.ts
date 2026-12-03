@@ -1,19 +1,24 @@
-import { NextResponse } from 'next/server';
-import {
-  setSessionCookie,
-  signSession,
-  verifyPassword,
-} from '@/lib/auth';
+import { UnauthorizedError } from '@ai-kb/core';
+import { beginSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
+import { verifyPassword } from '@/lib/password';
+import { enforceNamed } from '@/lib/ratelimit';
+import { clientIp } from '@/lib/request';
+import { loginSchema, parseJsonBody } from '@/lib/validation';
 
-export async function POST(req: Request) {
-  const body = (await req.json()) as { email?: string; password?: string };
-  const email = (body.email ?? '').trim().toLowerCase();
+export const POST = withRoute('POST /api/auth/login', async (_meta, req: Request) => {
+  assertSameOrigin(req);
+  // 按 IP 限流防撞库；账号不存在与密码错误统一文案，避免枚举
+  await enforceNamed('auth:login', clientIp(req), 'login');
 
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !(await verifyPassword(body.password ?? '', user.passwordHash))) {
-    return NextResponse.json({ error: '邮箱或密码错误' }, { status: 401 });
+  const body = await parseJsonBody(req, loginSchema);
+
+  const user = await prisma.user.findUnique({ where: { email: body.email } });
+  if (!user || !(await verifyPassword(body.password, user.passwordHash))) {
+    throw new UnauthorizedError('邮箱或密码错误');
   }
-  await setSessionCookie(await signSession({ userId: user.id, email: user.email }));
-  return NextResponse.json({ id: user.id, email: user.email, name: user.name });
-}
+
+  await beginSession({ userId: user.id, email: user.email });
+  return jsonOk({ id: user.id, email: user.email, name: user.name });
+});

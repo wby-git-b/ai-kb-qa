@@ -6,22 +6,8 @@ on:
   pull_request:
 
 jobs:
-  # ===== NestJS 工程版：单测 + 构建 =====
-  nest-test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx prisma generate
-      - run: npm test
-      - run: npm run build
-
-  # ===== Web 全栈版：类型检查 + 构建 =====
-  web-build:
+  # ===== 类型检查 + 单测 + 构建 =====
+  quality:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,10 +22,48 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
 
-  # ===== RAG 黄金评测（mock embedding，无外部依赖，命中率兜底线）=====
-  web-eval:
+  # ===== 迁移可用性：真实 pgvector 上跑 migrate deploy =====
+  migrations:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: aikb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d aikb"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://*****************@localhost:5432/aikb?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: 校验 pgvector 扩展与 HNSW 索引
+        run: |
+          test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_extension WHERE extname='vector'")" = "1"
+          test "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_indexes WHERE indexname='Chunk_embedding_hnsw_idx'")" = "1"
+
+  # ===== RAG 黄金评测（mock embedding，无外部 LLM 依赖）=====
+  eval:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -68,9 +92,11 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aikb?schema=public
+      DATABASE_URL: postgresql://*****************@localhost:5432/aikb?schema=public
       REDIS_URL: redis://localhost:6379
+      AUTH_SECRET: ci-only-secret-ci-only-secret-32chars
       EMBEDDING_PROVIDER: mock
+      EMBEDDING_DIM: 1536
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,7 +106,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npx prisma generate
-      - run: npx prisma db push
+      - run: npx prisma migrate deploy
       - run: npm run eval
       - uses: actions/upload-artifact@v4
         if: always()

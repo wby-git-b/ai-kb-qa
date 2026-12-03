@@ -1,6 +1,24 @@
+# 依赖 / 构建产物 / 本地密钥：一律不进镜像
 node_modules
+**/node_modules
+.next
+**/.next
 dist
-.env
-*.log
+**/dist
 coverage
+**/coverage
+*.log
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# 密钥：.env 只匹配根目录，子目录必须用 **/ 才会被排除
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+
 .git
+.github
+README.md

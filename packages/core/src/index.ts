@@ -1,0 +1,65 @@
+export type {
+  ChunkBlock,
+  ChatTurn,
+  RetrievedChunk,
+  SourceRef,
+} from './types';
+
+export {
+  chunkText,
+  DEFAULT_CHUNK_OVERLAP,
+  DEFAULT_CHUNK_SIZE,
+} from './chunker';
+
+export {
+  buildChatMessages,
+  MAX_CONTEXT_CHARS,
+  MAX_HISTORY_MESSAGES,
+  SYSTEM_PROMPT,
+  type BuiltPrompt,
+  type PromptMessage,
+} from './prompt-builder';
+
+export {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  TooManyRequestsError,
+  UnauthorizedError,
+  toPublicError,
+  type PublicError,
+  type PublicErrorBody,
+} from './errors';
+
+export {
+  EnvValidationError,
+  parseServerEnv,
+  type RawEnv,
+  type ServerEnv,
+} from './env';
+
+export {
+  assertSafeHttpUrl,
+  BlockedUrlError,
+  isBlockedAddress,
+  isBlockedIPv4,
+  isBlockedIPv6,
+  type UrlGuardOptions,
+  type UrlResolver,
+} from './url-guard';
+
+export {
+  isLimited,
+  RATE_RULES,
+  rateLimitKey,
+  secondsUntilWindowEnd,
+  windowBucket,
+  type RateRule,
+  type RateRuleName,
+} from './rate-limit';
+
+export { cosineSimilarity, fnv1a, mockEmbed, mockEmbedOne } from './embedding';
+
+export { normalizeText } from './text';

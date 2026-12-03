@@ -1,26 +1,31 @@
-import { NextResponse } from 'next/server';
-import { hashPassword, setSessionCookie, signSession } from '@/lib/auth';
+import { ConflictError } from '@ai-kb/core';
+import { beginSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
+import { hashPassword } from '@/lib/password';
+import { enforceNamed } from '@/lib/ratelimit';
+import { clientIp } from '@/lib/request';
+import { parseJsonBody, registerSchema } from '@/lib/validation';
 
-export async function POST(req: Request) {
-  const body = (await req.json()) as { email?: string; password?: string; name?: string };
-  const email = (body.email ?? '').trim().toLowerCase();
-  const password = body.password ?? '';
+export const POST = withRoute('POST /api/auth/register', async (_meta, req: Request) => {
+  assertSameOrigin(req);
+  await enforceNamed('auth:register', clientIp(req), 'register');
 
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return NextResponse.json({ error: '邮箱格式不正确' }, { status: 400 });
-  }
-  if (password.length < 8) {
-    return NextResponse.json({ error: '密码至少 8 位' }, { status: 400 });
-  }
-  const exists = await prisma.user.findUnique({ where: { email } });
+  const body = await parseJsonBody(req, registerSchema);
+
+  const exists = await prisma.user.findUnique({ where: { email: body.email } });
   if (exists) {
-    return NextResponse.json({ error: '该邮箱已注册' }, { status: 409 });
+    throw new ConflictError('该邮箱已注册');
   }
 
   const user = await prisma.user.create({
-    data: { email, passwordHash: await hashPassword(password), name: body.name },
+    data: {
+      email: body.email,
+      passwordHash: await hashPassword(body.password),
+      name: body.name,
+    },
   });
-  await setSessionCookie(await signSession({ userId: user.id, email: user.email }));
-  return NextResponse.json({ id: user.id, email: user.email, name: user.name });
-}
+
+  await beginSession({ userId: user.id, email: user.email });
+  return jsonOk({ id: user.id, email: user.email, name: user.name }, 201);
+});

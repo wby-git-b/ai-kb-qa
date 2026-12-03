@@ -34,23 +34,25 @@ services:
     ports:
       - "3000:3000"
     environment:
-      PORT: "3000"
-      # compose 网络内 host 用服务名 postgres / redis（本机直连工具才用 localhost）
+      NODE_ENV: production
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/aikb?schema=public
       REDIS_URL: redis://redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-change-me}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me}
-      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
-      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-7}
-      # mock = 无 Key 可跑的模拟流式；配了 OPENAI_API_KEY 自动切 OpenAI 兼容接口
-      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      # 必填：缺少或弱密钥时应用会拒绝启动（fail-fast）
+      AUTH_SECRET: ${AUTH_SECRET:?请先在 .env 中设置 AUTH_SECRET（>=32 字符）}
+      ACCESS_TTL_SECONDS: ${ACCESS_TTL_SECONDS:-900}
+      REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-7}
+      # 不配 OPENAI_API_KEY 则自动启用离线 Mock 模型
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-mock}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       # 必须与 schema 中 vector(1536) 一致
       EMBEDDING_DIM: "1536"
-      RAG_TOP_K: "4"
+      RAG_TOP_K: "${RAG_TOP_K:-4}"
+      RAG_MIN_SCORE: "${RAG_MIN_SCORE:-0}"
+      CHUNK_SIZE: "${CHUNK_SIZE:-1000}"
+      CHUNK_OVERLAP: "${CHUNK_OVERLAP:-200}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,7 +60,7 @@ services:
         condition: service_healthy
     healthcheck:
       # slim 镜像无 curl，用 node fetch 探活
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6

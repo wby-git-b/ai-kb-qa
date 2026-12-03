@@ -3,7 +3,8 @@
  * 注册 → 建知识库 → 上传文档 → 流式提问 → 引用角标 → 跳原文高亮 → 历史回显。
  * 全程真实浏览器 + 真实服务，验证 cookie 会话与 SSE 链路在真实 HTTP 下可用。
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const DOC_CONTENT = `# 报销制度
 

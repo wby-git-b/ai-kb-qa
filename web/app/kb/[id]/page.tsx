@@ -52,7 +52,7 @@ export default function KbDetailPage() {
 
   const [docs, setDocs] = useState<Doc[]>([]);
   const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [url, setUrl] = useState('');
   const [status, setStatus] = useState('');
   const markRef = useRef<HTMLElement>(null);
@@ -115,23 +115,56 @@ export default function KbDetailPage() {
   }
 
   async function upload() {
-    if (!file && !url.trim()) {
+    if (files.length === 0 && !url.trim()) {
       setStatus('请选择文件或填写网页 URL');
       return;
     }
-    setStatus('解析入库中（分块 + 向量化）…');
+    const total = files.length + (url.trim() ? 1 : 0);
     try {
-      const form = new FormData();
-      if (file) form.append('file', file);
-      if (url.trim()) form.append('url', url.trim());
-      const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+      const summaries: string[] = [];
+      let done = 0;
+      for (const file of files) {
+        done += 1;
+        setStatus(`解析入库中（${done}/${total}）：${file.name}`);
+        const form = new FormData();
+        form.append('file', file);
+        const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+        summaries.push(
+          doc.status === 'READY'
+            ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
+            : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
+        );
+      }
+      if (url.trim()) {
+        done += 1;
+        setStatus(`解析入库中（${done}/${total}）：${url.trim()}`);
+        const form = new FormData();
+        form.append('url', url.trim());
+        const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+        summaries.push(
+          doc.status === 'READY'
+            ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
+            : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
+        );
+      }
+      setStatus(summaries.join('；'));
+      setFiles([]);
+      setUrl('');
+      await loadDocs();
+    } catch (err) {
+      setStatus((err as Error).message);
+    }
+  }
+
+  async function retryDoc(docId: string) {
+    setStatus('重新入库中…');
+    try {
+      const doc = await api<Doc>(`/kb/${kbId}/documents/${docId}/retry`, { method: 'POST' });
       setStatus(
         doc.status === 'READY'
           ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
           : `入库失败：${doc.errorMessage ?? doc.status}`,
       );
-      setFile(null);
-      setUrl('');
       await loadDocs();
     } catch (err) {
       setStatus((err as Error).message);
@@ -209,7 +242,8 @@ export default function KbDetailPage() {
               <input
                 type="file"
                 accept=".txt,.md,.pdf"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                multiple
+                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
               />
             </div>
             <label>或抓取网页正文</label>
@@ -219,9 +253,14 @@ export default function KbDetailPage() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
               />
-              <button className="inline" onClick={() => void upload()}>上传并入库</button>
+              <button className="inline" onClick={() => void upload()}>
+                上传并入库{files.length > 1 ? `（${files.length} 个文件）` : ''}
+              </button>
             </div>
-            <div className="hint">支持 .txt / .md / .pdf（≤2MB）与网页 URL；入库后自动分块向量化。</div>
+            <div className="hint">
+              支持 .txt / .md / .pdf（≤2MB，可多选）与网页 URL；同名文件视为新版本自动替换；
+              入库后自动分块向量化，失败可重试。
+            </div>
           </>
         ) : (
           <div className="hint">你以只读身份访问该知识库，可检索问答与查看原文，不能修改文档。</div>
@@ -243,7 +282,13 @@ export default function KbDetailPage() {
                     {STATUS_LABEL[doc.status] ?? doc.status}
                   </span>
                 </div>
+                {doc.status === 'FAILED' && doc.errorMessage && (
+                  <div className="meta">{doc.errorMessage}</div>
+                )}
               </div>
+              {canWrite && doc.status === 'FAILED' && (
+                <button className="inline" onClick={() => void retryDoc(doc.id)}>重试</button>
+              )}
               {canWrite && (
                 <button className="inline danger" onClick={() => void removeDoc(doc.id)}>删除</button>
               )}

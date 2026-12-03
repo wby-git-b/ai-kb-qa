@@ -58,6 +58,7 @@ web/               ← Next.js 全栈
 - **LLM 可插拔**：不配 `OPENAI_API_KEY` 自动走离线 Mock（全链路可演示）；配了任意 OpenAI 兼容网关即切真实模型；向量 provider 可独立选型（`EMBEDDING_PROVIDER=mock` 支持「真实对话 + mock 向量」混跑）
 - **三种问答引擎**：`pi`（agent harness，多轮会话 + 工具白名单）/ `agentic`（内置单工具，模型自主决定检索时机与过滤条件）/ `rag`（经典预检索）
 - **引用溯源**：分块携带 `[startOffset, endOffset)`，回答中的【n】点击 → 原文查看器滚动定位并高亮
+- **文档管理**：批量上传（多选逐个入库带进度）、同名替换（同库重传 = 新版本，旧分块清理）、入库失败凭落库原文一键重试（幂等）
 - **鉴权**：cookie 会话；access token 短期 + refresh token 轮换，**旧 token 重放即吊销该用户全部会话**，登出立即失效（服务端可吊销）
 - **协作共享**：知识库按成员共享，三级角色——owner（管库/管成员）、editor（改文档）、viewer（检索问答只读）；按邮箱邀请已注册用户，成员可自行退出；非成员访问统一 404 不泄露存在性
 - **安全基线**：配置缺失/弱密钥启动即失败；网页抓取做 SSRF 校验（拒绝内网/回环/链路本地/云元数据、逐跳校验重定向、响应体限流）；写请求校验同源；统一错误不泄露内部细节
@@ -156,8 +157,9 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 | GET | `/api/auth/me` | 当前用户 |
 | GET/POST | `/api/kb` | 知识库列表 / 创建 |
 | GET/PATCH/DELETE | `/api/kb/:id` | 详情（成员可见，带 role）/ 更新 / 删除（后两者仅 owner） |
-| GET/POST | `/api/kb/:id/documents` | 文档列表 / 上传（multipart file 或 `url`；editor 及以上） |
+| GET/POST | `/api/kb/:id/documents` | 文档列表 / 上传（multipart file 或 `url`；editor 及以上；同名替换） |
 | GET/DELETE | `/api/kb/:id/documents/:docId` | 文档详情（含分块）/ 删除（删除需 editor 及以上） |
+| POST | `/api/kb/:id/documents/:docId/retry` | 入库失败重试（凭落库原文重跑，幂等） |
 | GET/POST | `/api/kb/:id/members` | 成员列表 / 邀请成员（邀请仅 owner） |
 | PATCH/DELETE | `/api/kb/:id/members/:memberId` | 改角色（owner）/ 移除（owner 或本人退出） |
 | GET/POST | `/api/conversations` | 会话列表 / 创建 |

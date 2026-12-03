@@ -121,6 +121,10 @@ export const POST = withRoute(
       throw new BadRequestError('文档内容为空');
     }
 
+    // 同名替换（增量更新）：同库同名文档视为同一份资料的新版本，旧版连同分块一并删除
+    await prisma.document.deleteMany({ where: { knowledgeBaseId: id, filename } });
+
+    // content 在创建时落库：入库失败后可凭原文重试，不依赖上传方再传一次
     const document = await prisma.document.create({
       data: {
         knowledgeBaseId: id,
@@ -129,6 +133,7 @@ export const POST = withRoute(
         sizeBytes,
         source,
         sourceUrl,
+        content: text,
         status: 'PROCESSING',
       },
     });

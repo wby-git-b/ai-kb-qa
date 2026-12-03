@@ -2,7 +2,7 @@
  * 会话链路（E2E）：注册/登录/登出 + 未登录访问被拦截。
  * 真实浏览器 cookie（httpOnly / Secure / path 作用域）在此链路里真实生效。
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 function uniqueEmail(): string {
   return `e2e-auth-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.local`;

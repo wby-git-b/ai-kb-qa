@@ -21,7 +21,8 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:migrate": "prisma migrate dev",
     "mcp:serve": "tsx mcp/server.ts",
-    "mcp:smoke": "tsx scripts/mcp-smoke.ts"
+    "mcp:smoke": "tsx scripts/mcp-smoke.ts",
+    "pi:smoke": "tsx scripts/pi-smoke.ts"
   },
   "dependencies": {
     "@ai-kb/core": "*",

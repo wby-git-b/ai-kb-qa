@@ -64,8 +64,9 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # slim 镜像无 curl，用 node fetch 探活
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      # slim 镜像无 curl，用 node fetch 探活；必须用 127.0.0.1——
+      # 容器内 localhost 会先解析到 ::1，而 Next 只绑 IPv4，探活会永远失败
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6

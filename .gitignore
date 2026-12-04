@@ -12,3 +12,4 @@ playwright-report/
 AGENTS.md
 .next/
 web/scripts/walkthrough.mjs
+web/scripts/verify-p2.mjs

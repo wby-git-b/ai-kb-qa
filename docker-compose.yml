@@ -38,6 +38,9 @@ services:
       - "3000:3000"
     environment:
       NODE_ENV: production
+      # Docker 会把 HOSTNAME 注入成容器 ID，standalone server 据此绑定到容器 IP，
+      # 导致 127.0.0.1 探活被拒；显式绑 0.0.0.0 让回环与容器网都可达
+      HOSTNAME: 0.0.0.0
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/aikb?schema=public
       REDIS_URL: redis://redis:6379
       # 必填：缺少或弱密钥时应用会拒绝启动（fail-fast）

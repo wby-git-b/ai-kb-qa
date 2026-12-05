@@ -29,6 +29,8 @@ interface Doc {
 
 interface Member {
   id: string;
+  /** 账号 id：识别"自己那一行"（成员记录 id 与账号 id 不同） */
+  userId?: string;
   role: 'owner' | 'viewer' | 'editor';
   email: string;
   name: string | null;
@@ -74,15 +76,17 @@ export default function KbDetailPage() {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [members, setMembers] = useState<Member[] | null>(null);
+  const [myUserId, setMyUserId] = useState<string | null>(null);
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
   const canWrite = role === 'owner' || role === 'editor';
 
   const loadMembers = useCallback(async () => {
     try {
-      const data = await api<{ owner: Member | null; members: Member[] }>(
+      const data = await api<{ myUserId: string; owner: Member | null; members: Member[] }>(
         `/kb/${kbId}/members`,
       );
+      setMyUserId(data.myUserId);
       setMembers([...(data.owner ? [data.owner] : []), ...data.members]);
     } catch {
       // 成员列表加载失败不阻塞文档管理
@@ -372,6 +376,23 @@ export default function KbDetailPage() {
     }
   }
 
+  /** 成员自助退出共享（复用 DELETE /members/:id 的自退语义） */
+  async function leaveKb(memberId: string) {
+    const ok = await confirm({
+      title: '退出共享',
+      body: `确认退出「${kbName}」？退出后将无法访问该知识库，需重新被邀请。`,
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
+      toast('ok', '已退出该知识库');
+      router.push('/kb');
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
+  }
+
   function renderViewer() {
     if (!activeDoc) {
       return <div className="hint">← 选择文档查看原文；在对话页点击引用【n】也会跳转到这里并高亮对应段落。</div>;
@@ -629,6 +650,12 @@ export default function KbDetailPage() {
                   <option value="editor">可编辑</option>
                 </select>
                 <button className="inline danger" onClick={() => void removeMember(member.id)}>移除</button>
+              </>
+            ) : member.role !== 'owner' && member.userId && member.userId === myUserId ? (
+              <>
+                <span className="badge gray">{ROLE_LABEL[member.role]}</span>
+                {/* 自退：API 早已支持（非 owner 可删自己），UI 之前只给 owner 渲染移除 */}
+                <button className="inline secondary" onClick={() => void leaveKb(member.id)}>退出</button>
               </>
             ) : (
               <span className="badge gray">{ROLE_LABEL[member.role]}</span>

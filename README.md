@@ -150,6 +150,39 @@ KB_USER_EMAIL=you@example.com npm run mcp:serve --workspace web
 npm run mcp:smoke --workspace web   # MCP 冒烟
 ```
 
+## MCP 接入（Cursor / Claude Desktop / pi）
+
+把知识库挂成 AI 编程工具的私有知识源。四步：
+
+1. 注册账号 → 创建知识库 → 上传文档（等入库完成）
+2. 启动 MCP Server（stdio）：`KB_USER_EMAIL=你的邮箱 npm run mcp:serve --workspace web`
+   （可选 `KB_KNOWLEDGE_BASE_ID=<库id>` 只绑单个库）
+3. 在客户端配置 MCP（以 Cursor 为例，`~/.cursor/mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "ai-kb-qa": {
+      "command": "npx",
+      "args": ["tsx", "web/mcp/server.ts"],
+      "cwd": "/path/to/ai",
+      "env": { "KB_USER_EMAIL": "you@example.com" }
+    }
+  }
+}
+```
+
+4. 挂载后**先调 `whoami` 自检身份**——`KB_USER_EMAIL` 配错会静默读到别人的知识库
+
+| 工具 | 作用 |
+|---|---|
+| `whoami` | 回显绑定的用户与知识库范围（接入后先自检） |
+| `search_knowledge` | 语义检索资料片段（支持文件名/日期过滤），带分数与偏移量 |
+| `list_documents` | 列出知识库文档（文件名、分块数、入库时间） |
+| `read_document` | 按文档 ID 读原文（可指定偏移区间） |
+
+> HTTP 模式（`--http <port>`）仅绑 127.0.0.1 并要求 `MCP_HTTP_TOKEN` Bearer 鉴权；团队共享一个端点需自建反向代理。
+
 ## 测试
 
 | 层 | 命令 | 覆盖 | 依赖 |

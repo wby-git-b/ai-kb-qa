@@ -1,5 +1,6 @@
 /**
  * 知识库 MCP Server —— 把 RAG 检索能力以标准 MCP 协议对外（能力外溢）。
+ * 工具：whoami（身份自检）/ search_knowledge（检索）/ list_documents（列文档）/ read_document（读原文）。
  *
  * 运行（stdio，供 pi / Cursor / Claude Desktop 等 MCP client 挂载）：
  *   KB_USER_EMAIL=you@example.com npx tsx mcp/server.ts
@@ -23,6 +24,8 @@ import { retrieve, type RetrieveFilters } from '../lib/rag/retriever';
 
 interface ServerScope {
   userId: string;
+  /** 绑定账号的邮箱：whoami 回显，防"配错 KB_USER_EMAIL 静默看别人数据" */
+  email: string;
   knowledgeBaseId?: string;
 }
 
@@ -40,12 +43,35 @@ async function resolveScope(): Promise<ServerScope> {
   }
   return {
     userId: user.id,
+    email: user.email,
     knowledgeBaseId: process.env.KB_KNOWLEDGE_BASE_ID || undefined,
   };
 }
 
 export function createKbMcpServer(scope: ServerScope): McpServer {
   const server = new McpServer({ name: 'ai-kb-qa', version: '0.1.0' });
+
+  server.registerTool(
+    'whoami',
+    {
+      description:
+        '回显当前 MCP 连接绑定的用户与知识库范围。接入后先调用本工具自检身份，' +
+        '确认绑定的是自己的账号——KB_USER_EMAIL 配错会静默读到别人的知识库。',
+      inputSchema: {},
+    },
+    async () => ({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            boundEmail: scope.email,
+            userId: scope.userId,
+            knowledgeBaseId: scope.knowledgeBaseId ?? '（全部可访问知识库）',
+          }),
+        },
+      ],
+    }),
+  );
 
   server.registerTool(
     'search_knowledge',

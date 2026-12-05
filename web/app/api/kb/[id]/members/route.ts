@@ -30,11 +30,15 @@ export const GET = withRoute(
     });
 
     return jsonOk({
+      // 当前登录者账号 id：前端据此渲染"退出共享"按钮（自退 API 早已支持）
+      myUserId: user.userId,
       owner: owner ? { ...owner, role: 'owner' } : null,
       members: members.map((m) => ({
-        // id 是成员记录 id（改角色/移除用），user 信息展开在前
+        // id 是成员记录 id（改角色/移除用），user 信息展开在前；
+        // userId 是账号 id——前端据此识别"自己那一行"渲染退出按钮
         ...m.user,
         id: m.id,
+        userId: m.userId,
         role: m.role,
         createdAt: m.createdAt,
       })),

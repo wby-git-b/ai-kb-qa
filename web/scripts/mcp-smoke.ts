@@ -27,6 +27,10 @@ async function main() {
   const tools = await client.listTools();
   console.log('tools:', tools.tools.map((t) => t.name).join(', '));
 
+  // 身份自检：KB_USER_EMAIL 配错会静默读到别人的知识库，接入后第一件事就是确认绑定
+  const whoami = await client.callTool({ name: 'whoami', arguments: {} });
+  console.log('whoami →', JSON.stringify(whoami.content).slice(0, 200));
+
   const search = await client.callTool({
     name: 'search_knowledge',
     arguments: { query: '报销单什么时候提交' },

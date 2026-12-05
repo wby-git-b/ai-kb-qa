@@ -5,10 +5,11 @@ import { useChat } from '@ai-sdk/react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { copyToClipboard } from '@/lib/clipboard';
 import { api } from '@/lib/client';
 import { loadChatPrefs } from '@/lib/prefs';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
-import RichText from '@/components/rich-text';
+import { MessageBubble } from '@/components/message-bubble';
 import { useToast } from '@/components/toast';
 
 interface ConversationMessage {
@@ -140,6 +141,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
   const [hasMore, setHasMore] = useState(!!conversation.hasMore);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // 已落库消息的发送时间（useChat 的流式消息没有持久化时间，不强行显示）
   const timeMap = useMemo(
@@ -162,15 +164,26 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
     });
   }, [conversation.id]);
 
-  const { messages, sendMessage, status, error, stop, regenerate } = useChat<ChatUIMessage>({
+  const { messages, sendMessage, status, error, stop, regenerate, resumeStream } = useChat<ChatUIMessage>({
     id: conversation.id,
     // 只在初始化时生效：此处已拿到完整历史，历史消息才能正确回显
     messages: toUiMessages(conversation.messages),
     transport,
+    // 断线/刷新自动续传：GET /api/chat/:id/stream 重放，无流时服务端 204 安静跳过
+    resume: true,
   });
 
+  // 滚动跟随：仅当用户本就贴近底部时随新内容滚动；上翻读历史时不拽回
+  const stickBottomRef = useRef(true);
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (stickBottomRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages]);
 
   const busy = status === 'submitted' || status === 'streaming';
@@ -203,53 +216,36 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
   }
 
   async function copyText(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyToClipboard(text)) {
       toast('ok', '已复制到剪贴板');
-    } catch {
+    } else {
       toast('err', '复制失败，请手动选择文本');
     }
   }
 
-  const renderMessage = (message: ChatUIMessage, streaming = false) => {
-    const sources = messageSources(message);
-    const text = messageText(message);
-    const toolCount = (message.parts ?? []).filter((p) => p.type.startsWith('tool-')).length;
-    return (
-      <div key={message.id} className={`msg ${message.role}`}>
-        {message.role === 'assistant' && toolCount > 0 && (
-          <div>
-            <span className="badge gray">已检索知识库 ×{toolCount}</span>
-          </div>
-        )}
-        {message.role === 'assistant' ? (
-          <RichText text={text} sources={sources} kbId={conversation.knowledgeBaseId} />
-        ) : (
-          text
-        )}
-        {message.role === 'assistant' && streaming && <span className="cursor" />}
-        {message.role === 'assistant' && !streaming && text && (
-          <div className="sources">
-            <button className="inline secondary" onClick={() => void copyText(text)}>复制</button>
-            {sources.length > 0 && (
-              <span>引用来源：{sources.map((s) => `《${s.filename}》`).join(' ')}</span>
-            )}
-            {timeMap[message.id] && <span className="msg-time">{formatTime(timeMap[message.id])}</span>}
-          </div>
-        )}
-        {message.role === 'user' && timeMap[message.id] && (
-          <div className="msg-time">{formatTime(timeMap[message.id])}</div>
-        )}
-      </div>
-    );
-  };
+  // 流式消息与已落库消息共用 MessageBubble（复制/来源/时间只有一份实现）
+  const renderMessage = (message: ChatUIMessage, streaming = false) => (
+    <MessageBubble
+      key={message.id}
+      kbId={conversation.knowledgeBaseId}
+      data={{
+        role: message.role as 'user' | 'assistant',
+        content: messageText(message),
+        sources: messageSources(message),
+        streaming,
+        toolCount: (message.parts ?? []).filter((p) => p.type.startsWith('tool-')).length,
+        time: timeMap[message.id] ? formatTime(timeMap[message.id]) : null,
+        onCopy: copyText,
+      }}
+    />
+  );
 
   return (
     <div className="chat-layout">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div>
+      <div className="row chat-head">
+        <div className="chat-head-left">
           <Link href="/chat">← 会话列表</Link>
-          <strong style={{ marginLeft: 12 }}>{title}</strong>
+          <strong className="chat-title">{title}</strong>
         </div>
         <div className="toolbar">
           {busy ? (
@@ -271,7 +267,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
         </div>
       </div>
 
-      <div className="msg-list">
+      <div className="msg-list" ref={listRef} onScroll={onListScroll}>
         {hasMore && (
           <div className="row" style={{ justifyContent: 'center' }}>
             <button className="inline secondary" onClick={() => void loadOlder()} disabled={loadingOlder}>
@@ -280,7 +276,17 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           </div>
         )}
         {older.map((m) => (
-          <StaticMessage key={m.id} message={m} kbId={conversation.knowledgeBaseId} onCopy={copyText} />
+          <MessageBubble
+            key={m.id}
+            kbId={conversation.knowledgeBaseId}
+            data={{
+              role: m.role,
+              content: m.content,
+              sources: m.sources,
+              time: formatTime(m.createdAt),
+              onCopy: copyText,
+            }}
+          />
         ))}
         {messages.length === 0 && older.length === 0 && (
           <div className="msg assistant">
@@ -298,7 +304,14 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
         <div ref={bottomRef} />
       </div>
 
-      {error && <div className="status err">出错：{error.message}</div>}
+      {error && (
+        <div className="status err">
+          出错：{error.message}
+          <button className="inline secondary" style={{ marginLeft: 10 }} onClick={() => void resumeStream()}>
+            重试
+          </button>
+        </div>
+      )}
 
       <div className="ask-row">
         <textarea
@@ -306,7 +319,8 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            // isComposing：中文输入法组词确认的 Enter 不触发发送
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
             }
@@ -321,38 +335,3 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
 }
 
 /** 已落库的更早消息：纯展示，不进 useChat 状态 */
-function StaticMessage({
-  message,
-  kbId,
-  onCopy,
-}: {
-  message: ConversationMessage;
-  kbId: string | null;
-  onCopy: (text: string) => void;
-}) {
-  return (
-    <div className={`msg ${message.role}`}>
-      {message.role === 'assistant' ? (
-        <>
-          <RichText text={message.content} sources={message.sources ?? []} kbId={kbId} />
-          {message.content && (
-            <div className="sources">
-              <button className="inline secondary" onClick={() => onCopy(message.content)}>复制</button>
-              {(message.sources ?? []).length > 0 && (
-                <span>
-                  引用来源：{(message.sources ?? []).map((s) => `《${s.filename}》`).join(' ')}
-                </span>
-              )}
-              <span className="msg-time">{formatTime(message.createdAt)}</span>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          {message.content}
-          <div className="msg-time">{formatTime(message.createdAt)}</div>
-        </>
-      )}
-    </div>
-  );
-}

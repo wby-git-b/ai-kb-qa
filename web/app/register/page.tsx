@@ -16,19 +16,25 @@ export default function RegisterPage() {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, name }),
-    });
-    setBusy(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? '注册失败');
-      return;
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, name }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? '注册失败');
+        return;
+      }
+      router.push('/kb');
+      router.refresh();
+    } catch {
+      // 网络异常：fetch reject 必须收口，否则按钮永久停在提交中
+      setError('网络异常，请稍后重试');
+    } finally {
+      setBusy(false);
     }
-    router.push('/kb');
-    router.refresh();
   }
 
   return (

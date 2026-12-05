@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as loginRoute from '@/app/api/auth/login/route';
 import * as registerRoute from '@/app/api/auth/register/route';
 import * as retryRoute from '@/app/api/kb/[id]/documents/[docId]/retry/route';
+import * as docDetailRoute from '@/app/api/kb/[id]/documents/[docId]/route';
 import * as documentsRoute from '@/app/api/kb/[id]/documents/route';
 import * as kbRoute from '@/app/api/kb/route';
 import * as membersRoute from '@/app/api/kb/[id]/members/route';
@@ -23,7 +24,8 @@ interface Doc {
   filename: string;
   status: string;
   chunkCount: number;
-  content: string | null;
+  /** 全文只在详情接口返回；列表接口仅元数据 */
+  content?: string | null;
   errorMessage: string | null;
 }
 
@@ -83,7 +85,18 @@ describe('同名替换（增量更新）', () => {
       { id: kbId },
     );
     expect(docs).toHaveLength(1);
-    expect(docs[0].content).toContain('25 日');
+    // 列表只回元数据（不带全文）；替换后只剩新版一篇
+    expect(docs[0].content).toBeUndefined();
+    expect(docs[0].filename).toBe('制度.md');
+    const detail = await expectJson<Doc>(
+      docDetailRoute.GET,
+      'GET',
+      `/api/kb/${kbId}/documents/${docs[0].id}`,
+      200,
+      {},
+      { id: kbId, docId: docs[0].id },
+    );
+    expect(detail.content).toContain('25 日');
 
     // 检索应命中新版内容，旧版分块已被清掉
     const chunks = await retrieve(owner.id, '报销单 提交 25 日', { knowledgeBaseId: kbId });

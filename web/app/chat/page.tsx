@@ -145,7 +145,7 @@ export default function ChatListPage() {
                   autoFocus
                   onChange={(e) => setRenameText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') void rename(conv);
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void rename(conv);
                     if (e.key === 'Escape') setRenaming(null);
                   }}
                 />

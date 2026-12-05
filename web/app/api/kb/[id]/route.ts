@@ -13,9 +13,23 @@ export const GET = withRoute(
     const user = await requireUser();
     const { id } = await params;
     const { kb, role } = await requireKbAccess(user.userId, id, 'viewer');
+    // 列表只回元数据：content 全文走文档详情接口
     const documents = await prisma.document.findMany({
       where: { knowledgeBaseId: id },
       orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        knowledgeBaseId: true,
+        filename: true,
+        mimeType: true,
+        sizeBytes: true,
+        source: true,
+        sourceUrl: true,
+        status: true,
+        errorMessage: true,
+        chunkCount: true,
+        createdAt: true,
+      },
     });
     return jsonOk({ ...kb, role, documents });
   },

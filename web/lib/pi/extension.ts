@@ -10,6 +10,7 @@ import {
   type RetrievedChunk,
 } from '@ai-kb/core';
 import { prisma } from '../db';
+import { documentScopeWhere } from '../kb-scope';
 import { retrieve, type RetrieveFilters } from '../rag/retriever';
 
 export interface KbToolContext {
@@ -109,9 +110,7 @@ export function createListDocumentsTool(kb: KbToolContext): ToolDefinition {
         const documents = await prisma.document.findMany({
           where: {
             status: 'READY',
-            ...(kb.knowledgeBaseId
-              ? { knowledgeBaseId: kb.knowledgeBaseId }
-              : { knowledgeBase: { ownerId: kb.userId } }),
+            ...documentScopeWhere(kb.userId, kb.knowledgeBaseId),
           },
           orderBy: { createdAt: 'desc' },
           select: { id: true, filename: true, chunkCount: true, createdAt: true, source: true },
@@ -146,9 +145,7 @@ export function createReadDocumentTool(
             ...(params.documentId ? { id: params.documentId } : {}),
             ...(params.filename ? { filename: { contains: params.filename } } : {}),
             status: 'READY',
-            ...(kb.knowledgeBaseId
-              ? { knowledgeBaseId: kb.knowledgeBaseId }
-              : { knowledgeBase: { ownerId: kb.userId } }),
+            ...documentScopeWhere(kb.userId, kb.knowledgeBaseId),
           },
         });
         if (!document) return errorResult(new Error('文档不存在'));

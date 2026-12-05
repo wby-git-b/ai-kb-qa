@@ -2,7 +2,7 @@ import { BadRequestError, BlockedUrlError } from '@ai-kb/core';
 import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
-import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
+import { assertSameOrigin, jsonOk, logEvent, withRoute } from '@/lib/http';
 import {
   ALLOWED_UPLOAD_EXTENSIONS,
   ALLOWED_UPLOAD_MIME_TYPES,
@@ -26,9 +26,23 @@ export const GET = withRoute(
     const { id } = await params;
     await requireKb(user.userId, id);
 
+    // 列表只回元数据：content 全文可达 MB 级，需要时走文档详情接口
     const documents = await prisma.document.findMany({
       where: { knowledgeBaseId: id },
       orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        knowledgeBaseId: true,
+        filename: true,
+        mimeType: true,
+        sizeBytes: true,
+        source: true,
+        sourceUrl: true,
+        status: true,
+        errorMessage: true,
+        chunkCount: true,
+        createdAt: true,
+      },
     });
     return jsonOk(documents);
   },
@@ -110,11 +124,11 @@ export const POST = withRoute(
       if (err instanceof BlockedUrlError) {
         throw new BadRequestError(err.message, 'unsafe_url');
       }
-      // 解析类错误（PDF 损坏等）统一 400，不泄露内部细节
-      throw new BadRequestError(
-        `解析失败：${err instanceof Error ? err.message : '未知错误'}`,
-        'parse_failed',
-      );
+      // 解析类错误（PDF 损坏等）统一 400：受控文案回传，原始报错只进日志（防泄露）
+      logEvent('warn', 'doc_parse_failed', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+      throw new BadRequestError('解析失败：无法提取文档正文', 'parse_failed');
     }
 
     if (!text.trim()) {

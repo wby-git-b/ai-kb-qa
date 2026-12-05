@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUpload } from '@/lib/client';
 import { useConfirm } from '@/components/confirm';
+import Skeleton from '@/components/skeleton';
 import { useToast } from '@/components/toast';
 
 interface Chunk {
@@ -54,7 +55,8 @@ export default function KbDetailPage() {
   const toast = useToast();
   const activeChunkId = search.get('chunk');
 
-  const [docs, setDocs] = useState<Doc[]>([]);
+  // null = 加载中（与空数组区分：加载态不能伪装成"还没有文档"）
+  const [docs, setDocs] = useState<Doc[] | null>(null);
   const [activeDoc, setActiveDoc] = useState<Doc | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [url, setUrl] = useState('');
@@ -71,7 +73,7 @@ export default function KbDetailPage() {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
-  const [members, setMembers] = useState<Member[]>([]);
+  const [members, setMembers] = useState<Member[] | null>(null);
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
   const canWrite = role === 'owner' || role === 'editor';
@@ -149,6 +151,8 @@ export default function KbDetailPage() {
     try {
       const summaries: string[] = [];
       let done = 0;
+      let okCount = 0;
+      let failCount = 0;
       for (const file of files) {
         done += 1;
         setStatus(`解析入库中（${done}/${total}）：${file.name}`);
@@ -164,8 +168,11 @@ export default function KbDetailPage() {
         );
         setUploadPct(null);
         const replaced = doc.replacedCount ? '（已替换同名旧版本）' : '';
+        const ok = doc.status === 'READY';
+        if (ok) okCount += 1;
+        else failCount += 1;
         summaries.push(
-          doc.status === 'READY'
+          ok
             ? `${doc.filename} 已入库${replaced}：${doc.chunkCount} 个分块`
             : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
         );
@@ -176,14 +183,22 @@ export default function KbDetailPage() {
         const form = new FormData();
         form.append('url', url.trim());
         const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
+        const ok = doc.status === 'READY';
+        if (ok) okCount += 1;
+        else failCount += 1;
         summaries.push(
-          doc.status === 'READY'
+          ok
             ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
             : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
         );
       }
       setStatus(summaries.join('；'));
-      toast('ok', `完成 ${total} 项入库`);
+      // 有失败必须如实报错，不能一律"完成 N 项入库"
+      if (failCount > 0) {
+        toast('err', `${failCount} 项入库失败（成功 ${okCount} 项），详情见上方列表`);
+      } else {
+        toast('ok', `完成 ${okCount} 项入库`);
+      }
       setFiles([]);
       setUrl('');
       await loadDocs();
@@ -289,12 +304,18 @@ export default function KbDetailPage() {
   }
 
   async function changeMemberRole(memberId: string, nextRole: 'viewer' | 'editor') {
-    await api(`/kb/${kbId}/members/${memberId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: nextRole }),
-    });
-    await loadMembers();
+    try {
+      await api(`/kb/${kbId}/members/${memberId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      toast('ok', '角色已更新');
+      await loadMembers();
+    } catch (err) {
+      toast('err', (err as Error).message);
+      await loadMembers(); // 失败也刷新：下拉框停留在未生效的角色上会误导
+    }
   }
 
   async function removeMember(memberId: string) {
@@ -479,9 +500,10 @@ export default function KbDetailPage() {
 
       <div className="doc-layout">
         <div className="card">
-          <h2>文档列表（{docs.length}）</h2>
-          {docs.length === 0 && <div className="hint">还没有文档。</div>}
-          {docs.map((doc) => (
+          <h2>文档列表（{docs === null ? '…' : docs.length}）</h2>
+          {docs === null && <Skeleton lines={3} />}
+          {docs !== null && docs.length === 0 && <div className="hint">还没有文档。</div>}
+          {(docs ?? []).map((doc) => (
             <div key={doc.id} className="list-item">
               <div className="grow" style={{ cursor: 'pointer' }} onClick={() => void openDoc(doc.id)}>
                 <div className="title">{doc.filename}</div>
@@ -511,8 +533,9 @@ export default function KbDetailPage() {
       </div>
 
       <div className="card">
-        <h2>成员（{members.length}）</h2>
-        {members.map((member) => (
+        <h2>成员（{members === null ? '…' : members.length}）</h2>
+        {members === null && <Skeleton lines={2} />}
+        {(members ?? []).map((member) => (
           <div key={member.id} className="list-item">
             <div className="grow">
               <div className="title">{member.name || member.email}</div>

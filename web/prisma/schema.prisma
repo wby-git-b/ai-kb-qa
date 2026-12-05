@@ -108,8 +108,9 @@ model Chunk {
   embedding       Unsupported("vector(1536)")?
   createdAt       DateTime                    @default(now())
 
-  @@index([documentId])
   @@index([knowledgeBaseId])
+  // 同一文档的分块序号唯一：并发入库/重试的兜底，防止重复分块
+  @@unique([documentId, chunkIndex])
 }
 
 model Conversation {

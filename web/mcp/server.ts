@@ -4,8 +4,8 @@
  * 运行（stdio，供 pi / Cursor / Claude Desktop 等 MCP client 挂载）：
  *   KB_USER_EMAIL=you@example.com npx tsx mcp/server.ts
  *
- * 可选 streamable HTTP（无会话模式）：
- *   KB_USER_EMAIL=you@example.com npx tsx mcp/server.ts --http 3100
+ * 可选 streamable HTTP（无会话模式，仅绑 127.0.0.1，需 Bearer 鉴权）：
+ *   KB_USER_EMAIL=you@example.com MCP_HTTP_TOKEN=<token> npx tsx mcp/server.ts --http 3100
  *
  * 安全边界：按 KB_USER_EMAIL 限定单一用户的知识库；仅暴露只读工具。
  */
@@ -15,8 +15,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer } from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/db';
+import { documentScopeWhere } from '../lib/kb-scope';
 import { retrieve, type RetrieveFilters } from '../lib/rag/retriever';
 
 interface ServerScope {
@@ -103,9 +105,7 @@ export function createKbMcpServer(scope: ServerScope): McpServer {
       const documents = await prisma.document.findMany({
         where: {
           status: 'READY',
-          ...(scope.knowledgeBaseId
-            ? { knowledgeBaseId: scope.knowledgeBaseId }
-            : { knowledgeBase: { ownerId: scope.userId } }),
+          ...documentScopeWhere(scope.userId, scope.knowledgeBaseId),
         },
         orderBy: { createdAt: 'desc' },
         select: { id: true, filename: true, chunkCount: true, createdAt: true, source: true },
@@ -132,9 +132,7 @@ export function createKbMcpServer(scope: ServerScope): McpServer {
           ...(args.documentId ? { id: args.documentId } : {}),
           ...(args.filename ? { filename: { contains: args.filename } } : {}),
           status: 'READY',
-          ...(scope.knowledgeBaseId
-            ? { knowledgeBaseId: scope.knowledgeBaseId }
-            : { knowledgeBase: { ownerId: scope.userId } }),
+          ...documentScopeWhere(scope.userId, scope.knowledgeBaseId),
         },
       });
       if (!document) {
@@ -170,9 +168,26 @@ async function main() {
   const httpFlag = process.argv.indexOf('--http');
   if (httpFlag >= 0) {
     const port = Number(process.argv[httpFlag + 1] ?? 3100);
+    // HTTP 模式安全基线：仅绑回环 + Bearer token + body 上限；
+    // 缺 token 拒绝启动——绝不提供"无鉴权 + 全网卡"的组合
+    const token = process.env.MCP_HTTP_TOKEN;
+    if (!token) {
+      console.error('✗ --http 模式必须设置 MCP_HTTP_TOKEN（Bearer 鉴权），拒绝无鉴权启动');
+      process.exit(1);
+    }
+    const MAX_BODY_BYTES = 1024 * 1024;
+
     // 无会话模式：每个请求独立 transport，便于负载均衡与 curl 调试
     const httpServer = createServer(async (req, res) => {
       if (req.method === 'POST' && req.url === '/mcp') {
+        const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+        const a = createHash('sha256').update(provided).digest();
+        const b = createHash('sha256').update(token).digest();
+        if (!provided || !timingSafeEqual(a, b)) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unauthorized' }));
+          return;
+        }
         const server = createKbMcpServer(scope);
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
         res.on('close', () => {
@@ -181,14 +196,23 @@ async function main() {
         });
         await server.connect(transport);
         const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk as Buffer);
+        let size = 0;
+        for await (const chunk of req) {
+          size += (chunk as Buffer).length;
+          if (size > MAX_BODY_BYTES) {
+            res.writeHead(413).end();
+            return;
+          }
+          chunks.push(chunk as Buffer);
+        }
         await transport.handleRequest(req, res, JSON.parse(Buffer.concat(chunks).toString() || '{}'));
         return;
       }
       res.writeHead(404).end();
     });
-    httpServer.listen(port, () => {
-      console.error(`ai-kb MCP server (streamable HTTP) listening on http://localhost:${port}/mcp`);
+    // 显式绑定回环地址：不做全网卡暴露
+    httpServer.listen(port, '127.0.0.1', () => {
+      console.error(`ai-kb MCP server (streamable HTTP) listening on http://127.0.0.1:${port}/mcp`);
     });
     return;
   }

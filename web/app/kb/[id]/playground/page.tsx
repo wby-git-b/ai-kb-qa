@@ -124,7 +124,9 @@ export default function PlaygroundPage() {
                 placeholder="输入问题，看会召回哪些片段"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void run()}
+                onKeyDown={(e) =>
+                  e.key === 'Enter' && !e.nativeEvent.isComposing && void run()
+                }
               />
               <button className="inline" onClick={() => void run()} disabled={busy || !query.trim()}>
                 {busy ? '检索中…' : '运行'}

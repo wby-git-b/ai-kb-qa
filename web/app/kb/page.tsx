@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
+import Skeleton from '@/components/skeleton';
 
 interface Kb {
   id: string;
@@ -15,16 +16,16 @@ interface Kb {
 
 export default function KbListPage() {
   const router = useRouter();
-  const [kbs, setKbs] = useState<Kb[]>([]);
+  // null = 加载中（与空数组区分：加载态不能伪装成"还没有知识库"）
+  const [kbs, setKbs] = useState<Kb[] | null>(null);
   const [name, setName] = useState('');
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
 
-  const filtered = query.trim()
-    ? kbs.filter((kb) =>
-        `${kb.name} ${kb.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
-      )
-    : kbs;
+  const filtered = (kbs ?? []).filter((kb) =>
+    !query.trim() ||
+    `${kb.name} ${kb.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
 
   async function load() {
     try {
@@ -64,7 +65,9 @@ export default function KbListPage() {
             placeholder="名称，如：产品手册"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
+            onKeyDown={(e) =>
+              e.key === 'Enter' && !e.nativeEvent.isComposing && void create()
+            }
           />
           <button className="inline" onClick={() => void create()}>创建</button>
         </div>
@@ -72,8 +75,8 @@ export default function KbListPage() {
       </div>
 
       <div className="card">
-        <h2>我的知识库（{kbs.length}）</h2>
-        {kbs.length > 3 && (
+        <h2>我的知识库（{kbs === null ? '…' : kbs.length}）</h2>
+        {kbs !== null && kbs.length > 3 && (
           <input
             placeholder="搜索名称或描述"
             value={query}
@@ -81,8 +84,11 @@ export default function KbListPage() {
             style={{ marginBottom: 10 }}
           />
         )}
-        {kbs.length === 0 && <div className="hint">还没有知识库，先创建一个。</div>}
-        {kbs.length > 0 && filtered.length === 0 && (
+        {kbs === null && <Skeleton lines={3} />}
+        {kbs !== null && kbs.length === 0 && (
+          <div className="hint">还没有知识库，先创建一个。</div>
+        )}
+        {kbs !== null && kbs.length > 0 && filtered.length === 0 && (
           <div className="hint">没有匹配「{query}」的知识库。</div>
         )}
         {filtered.map((kb) => (

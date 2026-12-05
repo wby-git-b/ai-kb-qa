@@ -20,19 +20,25 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    setBusy(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? '登录失败');
-      return;
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? '登录失败');
+        return;
+      }
+      router.push(target);
+      router.refresh();
+    } catch {
+      // 网络异常：fetch reject 必须收口，否则按钮永久停在"登录中…"
+      setError('网络异常，请稍后重试');
+    } finally {
+      setBusy(false);
     }
-    router.push(target);
-    router.refresh();
   }
 
   return (

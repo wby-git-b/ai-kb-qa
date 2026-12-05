@@ -16,7 +16,8 @@ import {
   ToolResultBudget,
   type ChatTurn,
 } from '@ai-kb/core';
-import { requireUser } from '@/lib/auth';
+import { requireKbAccess, requireUser } from '@/lib/auth';
+import { trackChatStream } from '@/lib/chat-stream-registry';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
 import { assertSameOrigin, withRoute } from '@/lib/http';
@@ -77,6 +78,11 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
   });
   if (!conversation) {
     return NextResponse.json({ error: '会话不存在', code: 'not_found' }, { status: 404 });
+  }
+  // 会话绑定的知识库成员资格可能已失效（被移除/降权）——每次提问复检，
+  // 建会话时校验过不代表现在仍有权；否则 pi/agentic 工具会借旧绑定读到无权 KB。
+  if (conversation.knowledgeBaseId) {
+    await requireKbAccess(user.userId, conversation.knowledgeBaseId, 'viewer');
   }
 
   const question = textOf(body.messages[body.messages.length - 1] as UIMessage);
@@ -278,7 +284,8 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
     },
   });
 
-  return createUIMessageStreamResponse({ stream });
+  // 登记字节流供断线续传（GET /api/chat/:id/stream 重放）
+  return trackChatStream(conversation.id, createUIMessageStreamResponse({ stream }));
 });
 
 /** 本轮未检索但回答复用了历史引用编号时，沿用最近一次落库的 sources 做溯源 */

@@ -1,5 +1,10 @@
 import { Prisma } from '@prisma/client';
-import type { RetrievedChunk } from '@ai-kb/core';
+import {
+  escapeLike,
+  extractSearchTerms,
+  fuseRrf,
+  type RetrievedChunk,
+} from '@ai-kb/core';
 import { prisma } from '../db';
 import { getServiceConfig } from '../env';
 import { incCounter, observeHistogram } from '../metrics';
@@ -67,12 +72,14 @@ async function retrieveInner(
   const limit = options.topK ?? env.RAG_TOP_K;
   const queryVec = await embedQuery(question);
   const vecLiteral = `[${queryVec.join(',')}]`;
+  // 双通道各多召一截，融合后再截 topK——单路 topK 直接截会把另一路的命中挤掉
+  const pool = Math.min(limit * 3, 30);
 
   const kbFilter = options.knowledgeBaseId
     ? Prisma.sql`AND c."knowledgeBaseId" = ${options.knowledgeBaseId}`
     : Prisma.empty;
   const filenameFilter = options.filename
-    ? Prisma.sql`AND d.filename ILIKE ${'%' + options.filename + '%'}`
+    ? Prisma.sql`AND d.filename ILIKE ${'%' + escapeLike(options.filename) + '%'}`
     : Prisma.empty;
   const dateFromFilter = options.dateFrom
     ? Prisma.sql`AND d."createdAt" >= ${new Date(options.dateFrom)}`
@@ -83,10 +90,12 @@ async function retrieveInner(
       )}`
     : Prisma.empty;
 
-  const rows = await prisma.$queryRaw<ChunkRow[]>`
-    SELECT c.id, c.content, c."chunkIndex", c."documentId", c."knowledgeBaseId", d.filename,
-           c."startOffset", c."endOffset", d."createdAt" AS "docCreatedAt",
-           1 - (c.embedding <=> ${vecLiteral}::vector) AS score
+  const selectColumns = Prisma.sql`
+    c.id, c.content, c."chunkIndex", c."documentId", c."knowledgeBaseId", d.filename,
+    c."startOffset", c."endOffset", d."createdAt" AS "docCreatedAt",
+    1 - (c.embedding <=> ${vecLiteral}::vector) AS score
+  `;
+  const baseJoins = Prisma.sql`
     FROM "Chunk" c
     JOIN "Document" d ON d.id = c."documentId"
     JOIN "KnowledgeBase" kb ON kb.id = c."knowledgeBaseId"
@@ -103,23 +112,64 @@ async function retrieveInner(
       ${filenameFilter}
       ${dateFromFilter}
       ${dateToFilter}
-    ORDER BY c.embedding <=> ${vecLiteral}::vector
-    LIMIT ${limit}
   `;
 
-  return rows
-    .map((row) => ({
-      chunkId: row.id,
-      documentId: row.documentId,
-      knowledgeBaseId: row.knowledgeBaseId,
-      filename: row.filename,
-      chunkIndex: row.chunkIndex,
-      content: row.content,
-      score: Number(row.score),
-      startOffset: row.startOffset,
-      endOffset: row.endOffset,
-      docCreatedAt: row.docCreatedAt.toISOString(),
-    }))
-    // 低分噪声直接丢弃，避免把不相关资料塞进 prompt
-    .filter((chunk) => chunk.score >= (options.minScore ?? env.RAG_MIN_SCORE));
+  // 通道 1：向量余弦（语义相近）
+  const vecPromise = prisma.$queryRaw<ChunkRow[]>`
+    SELECT ${selectColumns}
+    ${baseJoins}
+    ORDER BY c.embedding <=> ${vecLiteral}::vector
+    LIMIT ${pool}
+  `;
+
+  // 通道 2：关键词 ILIKE（编号/金额/专有名词——向量检索的盲区）
+  const terms = extractSearchTerms(question);
+  const termClauses = terms.map(
+    (t) => Prisma.sql`c.content ILIKE ${'%' + escapeLike(t.text) + '%'}`,
+  );
+  const kwPromise =
+    termClauses.length > 0
+      ? prisma.$queryRaw<ChunkRow[]>`
+          SELECT ${selectColumns}
+          ${baseJoins}
+            AND (${Prisma.join(termClauses, ' OR ')})
+          ORDER BY c.embedding <=> ${vecLiteral}::vector
+          LIMIT ${pool}
+        `
+      : Promise.resolve([] as ChunkRow[]);
+
+  const [vecRows, kwRows] = await Promise.all([vecPromise, kwPromise]);
+
+  // RRF 融合：向量按分数排、关键词按命中词权重和排，两路排名相加
+  const toChunk = (row: ChunkRow): RetrievedChunk => ({
+    chunkId: row.id,
+    documentId: row.documentId,
+    knowledgeBaseId: row.knowledgeBaseId,
+    filename: row.filename,
+    chunkIndex: row.chunkIndex,
+    content: row.content,
+    score: Number(row.score),
+    startOffset: row.startOffset,
+    endOffset: row.endOffset,
+    docCreatedAt: row.docCreatedAt.toISOString(),
+  });
+  const byId = new Map<string, RetrievedChunk>();
+  for (const row of [...vecRows, ...kwRows]) byId.set(row.id, toChunk(row));
+
+  const vecRank = [...vecRows].map((r) => r.id);
+  const kwRank = [...kwRows]
+    .sort((a, b) => kwWeight(b.content, terms) - kwWeight(a.content, terms))
+    .map((r) => r.id);
+  const fused = fuseRrf([vecRank, kwRank]);
+
+  return [...byId.values()]
+    // 低分噪声直接丢弃，避免把不相关资料塞进 prompt（score 仍是向量相似度，口径不变）
+    .filter((chunk) => chunk.score >= (options.minScore ?? env.RAG_MIN_SCORE))
+    .sort((a, b) => (fused.get(b.chunkId) ?? 0) - (fused.get(a.chunkId) ?? 0))
+    .slice(0, limit);
+}
+
+/** 命中检索词的权重和：关键词通道内部排序用 */
+function kwWeight(content: string, terms: { text: string; weight: number }[]): number {
+  return terms.reduce((sum, t) => (content.includes(t.text) ? sum + t.weight : sum), 0);
 }

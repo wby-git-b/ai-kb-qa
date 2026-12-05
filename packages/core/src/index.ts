@@ -27,6 +27,13 @@ export {
 } from './query-rewrite';
 
 export {
+  escapeLike,
+  extractSearchTerms,
+  fuseRrf,
+  type SearchTerm,
+} from './search-terms';
+
+export {
   AppError,
   BadRequestError,
   ConflictError,

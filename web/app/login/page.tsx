@@ -7,8 +7,10 @@ import { useState } from 'react';
 export default function LoginPage() {
   const router = useRouter();
   const search = useSearchParams();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  // 落地页「试用演示账号」入口：?demo=1 预填，账号不存在时用户仍可改成自己的
+  const isDemo = search.get('demo') === '1';
+  const [email, setEmail] = useState(isDemo ? 'demo@ai.com' : '');
+  const [password, setPassword] = useState(isDemo ? '12345678' : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -64,6 +66,9 @@ export default function LoginPage() {
         />
         <button disabled={busy}>{busy ? '登录中…' : '登录'}</button>
         {error && <div className="status err">{error}</div>}
+        {isDemo && (
+          <div className="hint">已预填演示账号，直接点登录即可体验（账号不存在时可改为自己的）。</div>
+        )}
         <div className="hint">
           没有账号？<Link href="/register">注册</Link>
         </div>

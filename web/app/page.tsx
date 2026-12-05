@@ -30,6 +30,13 @@ const FEATURES = [
 
 const STEPS = ['上传文档', '解析分块', '向量化入库', '提问检索', '流式回答', '引用回跳原文'];
 
+/** 评测实测数字（web/eval/report.md，22 条黄金用例）——门面最硬的证据 */
+const METRICS = [
+  { value: '100%', label: '检索命中 hit@4', detail: '22 / 22 条黄金用例' },
+  { value: '94.7%', label: '引用词面忠实度', detail: '36 / 38 条引用有词面依据' },
+  { value: '0.95', label: 'LLM 语义评审', detail: '22 条均值（0~1，1=完全忠实）' },
+];
+
 export default async function LandingPage() {
   const user = await getSessionUser();
 
@@ -51,7 +58,60 @@ export default async function LandingPage() {
             </>
           )}
         </div>
+        {!user && (
+          <p className="hero-hint">
+            想先看效果？<Link href="/login?demo=1">试用演示账号</Link>，或直接注册——Mock
+            模式不配 Key 也能全链路体验。
+          </p>
+        )}
       </section>
+
+      {/* 产品示意：回答 + 引用角标 + 原文高亮——核心差异化一图讲清 */}
+      <section className="demo-mock" aria-label="产品示意图">
+        <div className="demo-pane demo-chat">
+          <div className="demo-pane-title">对话</div>
+          <div className="demo-q">报销单最晚什么时候提交？</div>
+          <div className="demo-a">
+            报销单须在每月 25 日前提交，逾期顺延至下月处理
+            <span className="demo-cite">1</span>。金额超过 5000 元需部门总监审批
+            <span className="demo-cite">2</span>。
+          </div>
+          <div className="demo-sources">
+            <span>
+              <span className="demo-cite">1</span> 报销制度.md
+            </span>
+            <span>
+              <span className="demo-cite">2</span> 报销制度.md
+            </span>
+          </div>
+        </div>
+        <div className="demo-arrow" aria-hidden="true">
+          →
+        </div>
+        <div className="demo-pane demo-doc">
+          <div className="demo-pane-title">原文定位</div>
+          <div className="demo-doc-name">报销制度.md</div>
+          <p>
+            ……<mark>报销单须在每月 25 日前提交，逾期顺延至下月处理。</mark>差旅住宿标准为每人每天
+            400 元，超标部分自理……
+          </p>
+        </div>
+      </section>
+      <p className="demo-caption">点击回答中的【n】角标，直接跳转原文段落并高亮——答案可验证。</p>
+
+      <div className="metric-strip">
+        {METRICS.map((m) => (
+          <div key={m.label} className="metric">
+            <div className="metric-value">{m.value}</div>
+            <div className="metric-label">{m.label}</div>
+            <div className="metric-detail">{m.detail}</div>
+          </div>
+        ))}
+      </div>
+      <p className="metric-caption">
+        评测口径：22 条黄金用例离线评测（embedding=mock），<code>npm run eval</code> 可复现；真实向量回归
+        <code> npm run eval:real</code>。
+      </p>
 
       <div className="flow-steps">
         {STEPS.map((step, i) => (

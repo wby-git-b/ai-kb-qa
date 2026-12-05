@@ -9,6 +9,7 @@ import * as meRoute from '@/app/api/auth/me/route';
 import * as refreshRoute from '@/app/api/auth/refresh/route';
 import * as registerRoute from '@/app/api/auth/register/route';
 import * as kbRoute from '@/app/api/kb/route';
+import { prisma } from '@/lib/db';
 import { call, expectJson, registerUser, resetState, ORIGIN } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
@@ -170,5 +171,31 @@ describe('限流（真实 Redis）', () => {
       if (lastStatus === 429) break;
     }
     expect(lastStatus).toBe(429);
+  });
+});
+
+describe('改密码会话吊销', () => {
+  it('改密码后其余会话全部失效，当前会话保留', async () => {
+    const user = await registerUser(register, { email: 'pwd@test.local' });
+
+    // 模拟"被窃取的另一会话"（另一台设备上的 refresh token）
+    const stolen = await prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: 'stolen-token-hash',
+        expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+      },
+    });
+
+    await expectJson(meRoute.PATCH, 'PATCH', '/api/auth/me', 200, {
+      body: { currentPassword: 'password-123', newPassword: 'new-password-456' },
+    });
+
+    const stolenAfter = await prisma.refreshToken.findUniqueOrThrow({ where: { id: stolen.id } });
+    expect(stolenAfter.revokedAt).not.toBeNull();
+
+    // 当前会话不受影响
+    const profile = await expectJson<{ email: string }>(me, 'GET', '/api/auth/me', 200);
+    expect(profile.email).toBe(user.email);
   });
 });

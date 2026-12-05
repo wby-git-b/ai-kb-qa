@@ -21,7 +21,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       })
     : null;
   return (
-    <html lang="zh-CN">
+    // suppressHydrationWarning：内联主题脚本在水合前改了 <html> 属性（data-theme），
+    // 属预期内的客户端态差异
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        {/* 首次绘制前应用主题，避免深色用户看到白底闪烁（FOUC） */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}",
+          }}
+        />
+      </head>
       <body>
         <ToastProvider>
           <ConfirmProvider>

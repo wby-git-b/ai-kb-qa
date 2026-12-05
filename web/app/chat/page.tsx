@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
+import { formatTime } from '@/lib/format';
 import { useConfirm } from '@/components/confirm';
 import { useToast } from '@/components/toast';
 import Skeleton from '@/components/skeleton';
@@ -43,7 +44,7 @@ export default function ChatListPage() {
       setKbs(kbList);
     } catch (err) {
       const message = (err as Error).message;
-      if (message.includes('未登录')) router.push('/login');
+      if (isUnauthorized(err)) router.push('/login');
       else setError(message);
     }
   }
@@ -158,7 +159,7 @@ export default function ChatListPage() {
                   <div className="title">{conv.title}</div>
                   <div className="meta">
                     {conv._count.messages} 条消息 ·{' '}
-                    {new Date(conv.updatedAt).toLocaleString('zh-CN', { hour12: false })}
+                    {formatTime(conv.updatedAt)}
                   </div>
                 </Link>
                 {conv.knowledgeBaseId

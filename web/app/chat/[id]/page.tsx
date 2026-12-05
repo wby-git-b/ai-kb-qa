@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '@/lib/clipboard';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
+import { formatTime } from '@/lib/format';
 import { loadChatPrefs } from '@/lib/prefs';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
 import { MessageBubble } from '@/components/message-bubble';
@@ -58,20 +59,6 @@ function messageText(message: ChatUIMessage): string {
     .join('');
 }
 
-/** 消息时间：今天只显时分，更早补年月日 */
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return sameDay
-    ? hm
-    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hm}`;
-}
-
 /**
  * 先取会话详情，再挂载对话视图。
  * useChat 的 Chat 实例只在挂载时创建一次，历史消息必须作为初始 messages 传入，
@@ -95,7 +82,7 @@ export default function ChatPage() {
       .catch((err: unknown) => {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : '加载失败';
-        if (message.includes('未登录')) {
+        if (isUnauthorized(err)) {
           router.push('/login');
           return;
         }

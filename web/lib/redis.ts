@@ -35,16 +35,3 @@ export async function cacheSet(key: string, value: string, ttlSeconds: number): 
     // 降级：缓存写失败静默
   }
 }
-
-/** 固定窗口计数器：返回窗口内第几次命中；Redis 不可用时返回 0（不限流） */
-export async function rateHit(key: string, windowSeconds: number): Promise<number> {
-  try {
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, windowSeconds);
-    }
-    return count;
-  } catch {
-    return 0;
-  }
-}

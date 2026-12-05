@@ -18,7 +18,8 @@ export { UnauthorizedError };
 export type { SessionUser };
 
 const ACCESS_COOKIE = 'session';
-const REFRESH_COOKIE = 'refresh';
+/** refresh cookie 名；改密吊销他处会话时需读取它以保留当前会话 */
+export const REFRESH_COOKIE = 'refresh';
 /** refresh cookie 只在鉴权接口上发送，减少暴露面 */
 const REFRESH_PATH = '/api/auth';
 

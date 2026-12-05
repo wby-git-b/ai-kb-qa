@@ -104,6 +104,15 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
 
   // 并发闸门：同一用户同时只允许 N 路流式生成，避免占满连接与上游配额
   const release = await acquireConcurrent('chat:stream', user.userId, RATE_RULES.askConcurrent);
+  // 额度释放恰好一次：execute 的 finally 与请求中止（客户端断开）两条路径都可能触发，
+  // 只挂 finally 会在"流从未被消费"时泄漏额度
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    void release();
+  };
+  req.signal.addEventListener('abort', releaseOnce);
 
   const stream = createUIMessageStream<ChatUIMessage>({
     execute: async ({ writer }) => {
@@ -275,7 +284,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           '问答流式生成耗时',
         );
         incCounter('chat_streams_total', { engine }, 1, '问答次数（按实际引擎分组）');
-        await release();
+        releaseOnce();
       }
     },
     onError: (err) => {
@@ -284,8 +293,12 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
     },
   });
 
-  // 登记字节流供断线续传（GET /api/chat/:id/stream 重放）
-  return trackChatStream(conversation.id, createUIMessageStreamResponse({ stream }));
+  // 登记字节流供断线续传（GET /api/chat/:id/stream 重放）；
+  // keepAliveMs：pi 多轮工具期间长时间零字节时发 SSE 注释帧防代理掐流
+  return trackChatStream(
+    conversation.id,
+    createUIMessageStreamResponse({ stream, keepAliveMs: 15_000 }),
+  );
 });
 
 /** 本轮未检索但回答复用了历史引用编号时，沿用最近一次落库的 sources 做溯源 */

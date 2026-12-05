@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
+import { passwordStrength } from '@/lib/password';
 import { loadChatPrefs, saveChatPrefs, type ChatPrefs } from '@/lib/prefs';
 import { useToast } from '@/components/toast';
 
@@ -13,15 +14,6 @@ interface Me {
 }
 
 const DEFAULT_PREFS: ChatPrefs = { mode: 'auto', topK: 5 };
-
-/** 密码强度提示：长度为主、字符多样性加成 */
-function passwordStrength(pw: string): { label: string; color: string } | null {
-  if (!pw) return null;
-  const variety = [/[a-z]/, /[A-Z]/, /\d/, /[^\w]/].filter((r) => r.test(pw)).length;
-  if (pw.length < 8) return { label: '强度：弱（至少 8 位）', color: 'var(--err)' };
-  if (pw.length >= 12 && variety >= 2) return { label: '强度：强', color: 'var(--ok)' };
-  return { label: '强度：中（建议 12 位以上、混合大小写与数字）', color: 'var(--muted)' };
-}
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -40,7 +32,7 @@ export default function SettingsPage() {
         setName(user.name ?? '');
       })
       .catch((err: Error) => {
-        if (err.message.includes('未登录')) router.push('/login');
+        if (isUnauthorized(err)) router.push('/login');
         else toast('err', err.message);
       });
     setPrefs(loadChatPrefs());
@@ -92,6 +84,8 @@ export default function SettingsPage() {
       setSavingPwd(false);
     }
   }
+
+  const strength = passwordStrength(pwd.next);
 
   return (
     <div className="wrap" style={{ maxWidth: 720 }}>
@@ -162,13 +156,9 @@ export default function SettingsPage() {
           value={pwd.next}
           onChange={(e) => setPwd({ ...pwd, next: e.target.value })}
         />
-        {passwordStrength(pwd.next) && (
-          <div
-            className="hint"
-            style={{ color: passwordStrength(pwd.next)!.color }}
-            aria-live="polite"
-          >
-            {passwordStrength(pwd.next)!.label}
+        {strength && (
+          <div className="hint" style={{ color: strength.color }} aria-live="polite">
+            {strength.label}
           </div>
         )}
         <label htmlFor="pwd-confirm">确认新密码</label>

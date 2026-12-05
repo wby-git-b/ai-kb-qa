@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
 import Skeleton from '@/components/skeleton';
 
 interface StatsResponse {
@@ -56,7 +56,7 @@ export default function StatsPage() {
     api<StatsResponse>('/stats')
       .then(setStats)
       .catch((err: Error) => {
-        if (err.message.includes('未登录')) router.push('/login');
+        if (isUnauthorized(err)) router.push('/login');
         else setError(err.message);
       });
   }, [router]);

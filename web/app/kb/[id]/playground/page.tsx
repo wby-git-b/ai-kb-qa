@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
 import { buildCitationHref } from '@/lib/citation';
+import { formatDate } from '@/lib/format';
 import type { RetrievedChunk } from '@ai-kb/core';
 
 interface RetrieveResult {
@@ -44,7 +45,7 @@ export default function PlaygroundPage() {
       setResult(data);
     } catch (err) {
       const message = (err as Error).message;
-      if (message.includes('未登录')) router.push('/login');
+      if (isUnauthorized(err)) router.push('/login');
       else setError(message);
     } finally {
       setBusy(false);
@@ -153,7 +154,7 @@ export default function PlaygroundPage() {
                     <strong style={{ fontSize: 13 }}>《{c.filename}》</strong>
                     <span className="muted" style={{ fontSize: 12 }}>
                       #{c.chunkIndex}
-                      {c.docCreatedAt ? ` · ${c.docCreatedAt.slice(0, 10)}` : ''}
+                      {c.docCreatedAt ? ` · ${formatDate(c.docCreatedAt)}` : ''}
                     </span>
                     <span className="spacer" />
                     <Link

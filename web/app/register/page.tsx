@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { passwordStrength } from '@/lib/password';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -37,14 +38,34 @@ export default function RegisterPage() {
     }
   }
 
+  const strength = passwordStrength(password);
+
   return (
     <div className="wrap" style={{ maxWidth: 420 }}>
       <form className="card" onSubmit={submit}>
         <h2>注册</h2>
         <label htmlFor="email">邮箱</label>
-        <input id="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input
+          id="email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
         <label htmlFor="password">密码（至少 8 位）</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input
+          id="password"
+          type="password"
+          autoComplete="new-password"
+          minLength={8}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {strength && (
+          <div className="hint" style={{ color: strength.color }} aria-live="polite">
+            {strength.label}
+          </div>
+        )}
         <label htmlFor="name">昵称（可选）</label>
         <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
         <button disabled={busy}>{busy ? '提交中…' : '注册并登录'}</button>

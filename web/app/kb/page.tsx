@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/client';
+import { api, isUnauthorized } from '@/lib/client';
 import Skeleton from '@/components/skeleton';
 
 interface Kb {
@@ -31,7 +31,7 @@ export default function KbListPage() {
     try {
       setKbs(await api<Kb[]>('/kb'));
     } catch (err) {
-      if ((err as Error).message.includes('未登录')) router.push('/login');
+      if (isUnauthorized(err)) router.push('/login');
       else setStatus((err as Error).message);
     }
   }

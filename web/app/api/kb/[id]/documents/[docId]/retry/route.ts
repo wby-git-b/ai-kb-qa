@@ -1,7 +1,7 @@
 import { BadRequestError, NotFoundError } from '@ai-kb/core';
 import { requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { jsonOk, withRoute } from '@/lib/http';
+import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import { ingestDocument } from '@/lib/rag/ingest';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,8 @@ type Params = { params: Promise<{ id: string; docId: string }> };
  */
 export const POST = withRoute(
   'POST /api/kb/:id/documents/:docId/retry',
-  async (_meta, _req: Request, { params }: Params) => {
+  async (_meta, req: Request, { params }: Params) => {
+    assertSameOrigin(req);
     const user = await requireUser();
     const { id, docId } = await params;
     await requireKbAccess(user.userId, id, 'editor');

@@ -8,6 +8,17 @@ import { embedTexts } from '../llm/embedding';
 /** 用户可自救的校验错误：message 可直接回传给用户 */
 class IngestValidationError extends Error {}
 
+/** 向量化分批大小：一次 embedMany 全量会撞上游条数/时长限制（2MB 文档约 2000 分块） */
+const EMBED_BATCH = 32;
+
+async function embedBatched(texts: string[]): Promise<number[][]> {
+  const out: number[][] = [];
+  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+    out.push(...(await embedTexts(texts.slice(i, i + EMBED_BATCH))));
+  }
+  return out;
+}
+
 /**
  * 入库流水线：文本 → 分块(带偏移量) → 向量化 → 原生 SQL 写 Chunk → READY。
  * 失败：文档置 FAILED + errorMessage，不抛出（由上传接口返回最终状态）。
@@ -36,7 +47,7 @@ export async function ingestDocument(params: {
       throw new IngestValidationError('文档内容为空，无法分块');
     }
 
-    const vectors = await embedTexts(chunks.map((c) => c.text));
+    const vectors = await embedBatched(chunks.map((c) => c.text));
 
     await prisma.$transaction(async (tx) => {
       // 文档级互斥：锁在事务上，提交/回滚自动释放。

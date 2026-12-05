@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiUpload } from '@/lib/client';
+import { api, apiUpload, isUnauthorized } from '@/lib/client';
 import { useConfirm } from '@/components/confirm';
 import Skeleton from '@/components/skeleton';
 import { useToast } from '@/components/toast';
@@ -104,7 +104,7 @@ export default function KbDetailPage() {
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : '加载失败';
         setAccessError(message);
-        if (message.includes('未登录')) router.push('/login');
+        if (isUnauthorized(err)) router.push('/login');
       });
   }, [kbId, loadMembers, router]);
 
@@ -112,7 +112,7 @@ export default function KbDetailPage() {
     try {
       setDocs(await api<Doc[]>(`/kb/${kbId}/documents`));
     } catch (err) {
-      if ((err as Error).message.includes('未登录')) router.push('/login');
+      if (isUnauthorized(err)) router.push('/login');
     }
   }, [kbId, router]);
 

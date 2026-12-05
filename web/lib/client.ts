@@ -1,5 +1,22 @@
 'use client';
 
+/** 带状态码与错误码的 API 错误：调用方可按 code/status 判断，不依赖文案 */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** 未登录判定（统一走这里，禁止再用中文文案 includes 匹配） */
+export function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.code === 'unauthorized');
+}
+
 /** 底层请求：统一 same-origin，保证 cookie 会被带上 */
 async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
   return fetch('/api' + path, { ...init, credentials: 'same-origin' });
@@ -36,7 +53,8 @@ export async function api<T = unknown>(path: string, init?: RequestInit): Promis
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+    const body = data as { error?: string; code?: string };
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body.code);
   }
   return data as T;
 }
@@ -77,7 +95,8 @@ export function apiUpload<T = unknown>(
       if (ok) ({ status, body } = await send());
     }
     if (status < 200 || status >= 300) {
-      throw new Error((body as { error?: string }).error ?? `HTTP ${status}`);
+      const b = body as { error?: string; code?: string };
+      throw new ApiError(b.error ?? `HTTP ${status}`, status, b.code);
     }
     return body as T;
   })();

@@ -29,7 +29,7 @@ function renderInline(
   kbId: string | null,
   keyBase: string,
 ): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|【\d+】)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|【\d+】)/g);
   return parts.map((part, i) => {
     const key = `${keyBase}-${i}`;
     if (!part) return null;
@@ -38,6 +38,16 @@ function renderInline(
     }
     if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
       return <code key={key}>{part.slice(1, -1)}</code>;
+    }
+    const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    if (link) {
+      // 仅放行 http(s) 与站内相对路径，防 javascript: 伪协议注入
+      const href = /^(https?:\/\/|\/)/i.test(link[2]) ? link[2] : '#';
+      return (
+        <a key={key} href={href} target="_blank" rel="noreferrer">
+          {link[1]}
+        </a>
+      );
     }
     const cite = /^【(\d+)】$/.exec(part);
     if (cite) return renderCite(cite[1], sources, kbId, key);
@@ -96,10 +106,40 @@ function RichTextImpl({
     flushList();
   };
 
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
     if (!trimmed) {
       flushAll();
+      continue;
+    }
+
+    // 围栏代码块：``` 开始到 ``` 结束，内容原样保留（LLM 输出高频）
+    if (/^```/.test(trimmed)) {
+      flushAll();
+      const code: string[] = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) {
+        code.push(lines[i]);
+        i++;
+      }
+      out.push(
+        <pre key={`c-${seq++}`} className="md-code">
+          <code>{code.join('\n')}</code>
+        </pre>,
+      );
+      continue;
+    }
+
+    // 引用块：> 开头
+    const quote = /^>\s?(.*)$/.exec(trimmed);
+    if (quote) {
+      flushAll();
+      out.push(
+        <blockquote key={`q-${seq++}`} className="md-quote">
+          {renderInline(quote[1], sources, kbId, `q${seq}`)}
+        </blockquote>,
+      );
       continue;
     }
 

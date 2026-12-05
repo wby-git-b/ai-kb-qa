@@ -9,10 +9,14 @@ import { loginSchema, parseJsonBody } from '@/lib/validation';
 
 export const POST = withRoute('POST /api/auth/login', async (_meta, req: Request) => {
   assertSameOrigin(req);
-  // 按 IP 限流防撞库；账号不存在与密码错误统一文案，避免枚举
-  await enforceNamed('auth:login', clientIp(req), 'login');
+  // IP 桶仅在可信代理后启用（可伪造的 XFF 不作限流依据，防换头绕过）；
+  // 直连部署靠下方按账号维度的限流兜底
+  const ip = clientIp(req);
+  if (ip !== 'direct') await enforceNamed('auth:login', ip, 'login');
 
   const body = await parseJsonBody(req, loginSchema);
+  // 按账号维度限流防定向撞库（不可伪造）
+  await enforceNamed('auth:login', body.email.trim().toLowerCase(), 'login');
 
   const user = await prisma.user.findUnique({ where: { email: body.email } });
   if (!user || !(await verifyPassword(body.password, user.passwordHash))) {

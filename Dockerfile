@@ -59,4 +59,5 @@ USER node
 WORKDIR /app/web
 EXPOSE 3000
 # 迁移内置 CREATE EXTENSION vector + HNSW 索引；使用 migrate deploy 保证与代码一致
-CMD ["sh", "-c", "node /opt/prisma-cli/node_modules/prisma/build/index.js migrate deploy && node server.js"]
+# exec 让 node 顶替 sh 成为 PID 1：docker stop 的 SIGTERM 才能直达进程，优雅停机生效
+CMD ["sh", "-c", "node /opt/prisma-cli/node_modules/prisma/build/index.js migrate deploy && exec node server.js"]

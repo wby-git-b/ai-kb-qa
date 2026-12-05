@@ -67,4 +67,18 @@ describe('入库并发安全', () => {
     await insert(0);
     await expect(insert(0)).rejects.toThrow();
   });
+
+  it('超过单批向量化大小的文档：分批 embed 后完整入库', async () => {
+    const { documentId, knowledgeBaseId } = await seedDoc();
+    // 约 43 分块（默认 1000/200 参数下），越过 EMBED_BATCH=32 的批边界
+    const big = '# 大文档\n\n' + '内容段落，用于分块。'.repeat(3400);
+
+    await ingestDocument({ documentId, knowledgeBaseId, text: big });
+
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id: documentId } });
+    expect(doc.status).toBe('READY');
+    const count = await prisma.chunk.count({ where: { documentId } });
+    expect(count).toBeGreaterThan(32);
+    expect(doc.chunkCount).toBe(count);
+  });
 });

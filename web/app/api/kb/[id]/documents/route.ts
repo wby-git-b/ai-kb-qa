@@ -1,4 +1,5 @@
-import { BadRequestError, BlockedUrlError } from '@ai-kb/core';
+import { BadRequestError, BlockedUrlError, ConflictError } from '@ai-kb/core';
+import { Prisma } from '@prisma/client';
 import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
@@ -141,18 +142,27 @@ export const POST = withRoute(
     });
 
     // content 在创建时落库：入库失败后可凭原文重试，不依赖上传方再传一次
-    const document = await prisma.document.create({
-      data: {
-        knowledgeBaseId: id,
-        filename,
-        mimeType,
-        sizeBytes,
-        source,
-        sourceUrl,
-        content: text,
-        status: 'PROCESSING',
-      },
-    });
+    let document;
+    try {
+      document = await prisma.document.create({
+        data: {
+          knowledgeBaseId: id,
+          filename,
+          mimeType,
+          sizeBytes,
+          source,
+          sourceUrl,
+          content: text,
+          status: 'PROCESSING',
+        },
+      });
+    } catch (err) {
+      // 并发同名上传：deleteMany+create 竞态撞唯一约束，按冲突提示而非 500
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictError('同名文档正在处理中，请稍后重试');
+      }
+      throw err;
+    }
 
     await ingestDocument({ documentId: document.id, knowledgeBaseId: id, text });
 

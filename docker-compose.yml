@@ -2,12 +2,14 @@ services:
   postgres:
     # 镜像源前缀可覆盖：REGISTRY_PREFIX= docker compose up（空 = docker.io 官方源）
     image: ${REGISTRY_PREFIX:-docker.m.daocloud.io/}pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: aikb
     ports:
-      - "5432:5432"
+      # 只绑回环：仅本机开发工具（SQLTools/psql）可达，不对局域网暴露弱口令库
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,8 +20,9 @@ services:
 
   redis:
     image: ${REGISTRY_PREFIX:-docker.m.daocloud.io/library/}redis:7-alpine
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -34,6 +37,9 @@ services:
     # 预构建镜像可直接 docker load 后 up（跳过 build，适合小内存机器）；
     # 本地开发时镜像不存在则自动回落到上面的 build
     image: ai-kb-qa:latest
+    # 崩溃自愈；stop 时给 in-flight SSE / 落库写入留出收尾时间
+    restart: unless-stopped
+    stop_grace_period: 30s
     ports:
       - "3000:3000"
     environment:

@@ -92,6 +92,8 @@ model Document {
 
   @@index([knowledgeBaseId])
   @@index([knowledgeBaseId, createdAt])
+  // 同库同名唯一：同名替换的并发兜底
+  @@unique([knowledgeBaseId, filename])
 }
 
 model Chunk {
@@ -142,5 +144,5 @@ model Message {
   sources        Json?
   createdAt      DateTime     @default(now())
 
-  @@index([conversationId])
+  @@index([conversationId, createdAt])
 }

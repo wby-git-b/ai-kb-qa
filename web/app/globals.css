@@ -293,6 +293,35 @@ button.inline { margin: 0; width: auto; padding: 4px 12px; font-size: 13px; }
   background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 4px; font-size: 10px;
 }
 
+/* —— 冷启动：文档就绪 → 提问横幅 —— */
+.next-step {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  border-left: 3px solid var(--accent);
+}
+.next-step .hint { margin: 2px 0 0; }
+
+/* —— 对话内原文对照抽屉 —— */
+.drawer-mask {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.28); z-index: 40;
+}
+.source-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); z-index: 41;
+  background: var(--card); border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+}
+.drawer-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line);
+}
+.drawer-head .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-body { flex: 1; overflow: auto; padding: 14px; }
+.drawer-text {
+  margin: 0; font-family: inherit; font-size: 13px; line-height: 1.9;
+  white-space: pre-wrap; word-break: break-word;
+}
+.drawer-text mark { background: #fde68a; color: inherit; padding: 2px 0; border-radius: 2px; }
+:root[data-theme='dark'] .drawer-text mark { background: #854d0e; color: #fef3c7; }
+
 /* ===== 统计页 ===== */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .stat-tile {

@@ -158,7 +158,7 @@ describe('SSE 流式问答（mock LLM，经典 RAG 引擎）', () => {
     expect(conv?.title).toBe('报销单最晚什么时候提交？'.slice(0, 30));
   });
 
-  it('知识库为空时明确回答没有资料（不编造）', async () => {
+  it('知识库为空时直接给上传引导（不编造、不白跑模型）', async () => {
     await registerUser(register);
     const kb = await expectJson<{ id: string }>(kbRoute.POST, 'POST', '/api/kb', 201, {
       body: { name: '空库' },
@@ -175,13 +175,18 @@ describe('SSE 流式问答（mock LLM，经典 RAG 引擎）', () => {
       body: askBody(conv.id, '报销单最晚什么时候提交？', 'rag'),
     });
     const streamText = await res.text();
-    expect(streamText).toContain('没有找到');
+    // 空库预检拦截：回上传引导而非空洞的"没找到"，且不发起模型调用
+    expect(streamText).toContain('还没有可检索的文档');
 
     const messages = await prisma.message.findMany({
-      where: { conversationId: conv.id, role: 'assistant' },
+      where: { conversationId: conv.id },
+      orderBy: { createdAt: 'asc' },
     });
-    expect(messages).toHaveLength(1);
-    expect(messages[0].sources).toEqual([]);
+    // 提问与引导回答都落库，刷新后对话不缺角
+    expect(messages).toHaveLength(2);
+    expect(messages[0].role).toBe('user');
+    expect(messages[1].role).toBe('assistant');
+    expect(messages[1].sources).toEqual([]);
   });
 
   it('未指定 mode 且无真实 Key 时走经典 RAG（可离线复现）', async () => {

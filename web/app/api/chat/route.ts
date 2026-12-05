@@ -91,6 +91,30 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
     throw new BadRequestError('问题不能为空');
   }
 
+  // 空库预检：还没文档就提问，模型只能答"没找到"，既慢又没指路——直接拦下给引导
+  if (conversation.knowledgeBaseId) {
+    const readyDocs = await prisma.document.count({
+      where: { knowledgeBaseId: conversation.knowledgeBaseId, status: 'READY' },
+    });
+    if (readyDocs === 0) {
+      const guide =
+        '这个知识库还没有可检索的文档。请先上传文档（支持 .txt / .md / .pdf 与网页 URL），入库完成后再来提问。';
+      await prisma.message.create({
+        data: { conversationId: conversation.id, role: 'user', content: question },
+      });
+      await persistAnswer(conversation.id, question, guide, []);
+      const stream = createUIMessageStream<ChatUIMessage>({
+        execute: ({ writer }) => {
+          const partId = `guide-${Date.now()}`;
+          writer.write({ type: 'text-start', id: partId });
+          writer.write({ type: 'text-delta', id: partId, delta: guide });
+          writer.write({ type: 'text-end', id: partId });
+        },
+      });
+      return createUIMessageStreamResponse({ stream });
+    }
+  }
+
   const history: ChatTurn[] = [...conversation.messages]
     .reverse()
     .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));

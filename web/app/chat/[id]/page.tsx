@@ -11,6 +11,7 @@ import { formatTime } from '@/lib/format';
 import { loadChatPrefs } from '@/lib/prefs';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
 import { MessageBubble } from '@/components/message-bubble';
+import { SourceDrawer, type CiteTarget } from '@/components/source-drawer';
 import { useToast } from '@/components/toast';
 
 interface ConversationMessage {
@@ -127,8 +128,24 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
   const [older, setOlder] = useState<ConversationMessage[]>([]);
   const [hasMore, setHasMore] = useState(!!conversation.hasMore);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [cite, setCite] = useState<CiteTarget | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  // 引用点击开抽屉而不是新标签页：事件委托拦 a[href*="doc="]，保持"问答↔对照"不离页
+  const onCiteClick = (e: React.MouseEvent) => {
+    const anchor = (e.target as HTMLElement).closest('a[href*="doc="]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const url = new URL(anchor.href, window.location.origin);
+    const docId = url.searchParams.get('doc');
+    if (!docId) return;
+    e.preventDefault();
+    setCite({
+      kbId: url.pathname.split('/')[2] ?? conversation.knowledgeBaseId ?? '',
+      docId,
+      chunkId: url.searchParams.get('chunk'),
+    });
+  };
 
   // 已落库消息的发送时间（useChat 的流式消息没有持久化时间，不强行显示）
   const timeMap = useMemo(
@@ -254,7 +271,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
         </div>
       </div>
 
-      <div className="msg-list" ref={listRef} onScroll={onListScroll}>
+      <div className="msg-list" ref={listRef} onScroll={onListScroll} onClick={onCiteClick}>
         {hasMore && (
           <div className="row" style={{ justifyContent: 'center' }}>
             <button className="inline secondary" onClick={() => void loadOlder()} disabled={loadingOlder}>
@@ -319,6 +336,8 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           {busy ? '生成中…' : '发送'}
         </button>
       </div>
+
+      <SourceDrawer target={cite} onClose={() => setCite(null)} />
     </div>
   );
 }

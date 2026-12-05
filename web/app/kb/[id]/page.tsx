@@ -417,13 +417,30 @@ export default function KbDetailPage() {
     );
   }
 
+  // 冷启动桥梁：建好库/传完文档后一键跳到"就此库提问"，不让用户自己找路
+  async function startAsk() {
+    try {
+      const conv = await api<{ id: string }>('/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ knowledgeBaseId: kbId }),
+      });
+      router.push(`/chat/${conv.id}`);
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
+  }
+
   return (
     <div className="wrap">
       <div className="card">
         <h2>
           <Link href="/kb">知识库</Link> / {kbName || '文档管理'}
           <span className="badge" style={{ marginLeft: 12 }}>{ROLE_LABEL[role]}</span>
-          <Link className="inline secondary" style={{ marginLeft: 12 }} href={`/kb/${kbId}/playground`}>
+          <button className="inline" style={{ marginLeft: 12 }} onClick={() => void startAsk()}>
+            提问
+          </button>
+          <Link className="inline secondary" style={{ marginLeft: 8 }} href={`/kb/${kbId}/playground`}>
             检索测试台
           </Link>
           {role === 'owner' && !editing && (
@@ -540,11 +557,28 @@ export default function KbDetailPage() {
         )}
       </div>
 
+      {/* 冷启动桥梁：有可检索文档时，把"去提问"顶到最显眼的位置 */}
+      {(docs ?? []).some((d) => d.status === 'READY') && (
+        <div className="card next-step">
+          <div className="grow">
+            <strong>文档已就绪，试着问一句</strong>
+            <div className="hint">回答会带引用角标，点角标可跳回原文高亮验证。</div>
+          </div>
+          <button className="btn" onClick={() => void startAsk()}>
+            就此知识库提问
+          </button>
+        </div>
+      )}
+
       <div className="doc-layout">
         <div className="card">
           <h2>文档列表（{docs === null ? '…' : docs.length}）</h2>
           {docs === null && <Skeleton lines={3} />}
-          {docs !== null && docs.length === 0 && <div className="hint">还没有文档。</div>}
+          {docs !== null && docs.length === 0 && (
+            <div className="hint">
+              还没有文档——上传 .txt / .md / .pdf 或抓取网页，入库后即可提问。
+            </div>
+          )}
           {(docs ?? []).map((doc) => (
             <div key={doc.id} className="list-item">
               <div className="grow" style={{ cursor: 'pointer' }} onClick={() => void openDoc(doc.id)}>

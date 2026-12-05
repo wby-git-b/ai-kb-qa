@@ -25,6 +25,7 @@ import { getModel } from '@/lib/llm';
 import { incCounter, observeHistogram } from '@/lib/metrics';
 import { acquireConcurrent, enforceNamed } from '@/lib/ratelimit';
 import { runPiAgent } from '@/lib/pi/agent';
+import { rewriteForRetrieval } from '@/lib/rag/query';
 import { retrieve, type RetrieveFilters } from '@/lib/rag/retriever';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
 
@@ -320,7 +321,9 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           }
         } else if (!engineDone) {
           // ===== 经典 RAG：预检索 → 拼 Prompt → 流式生成（Mock 模型走此路）=====
-          const retrieved = await retrieve(user.userId, question, {
+          // 多轮追问含指代（"那第二种呢？"）：先改写成独立问题再检索，否则召回靠运气
+          const query = await rewriteForRetrieval(question, history);
+          const retrieved = await retrieve(user.userId, query, {
             knowledgeBaseId: conversation.knowledgeBaseId ?? undefined,
             topK: body.topK,
           });

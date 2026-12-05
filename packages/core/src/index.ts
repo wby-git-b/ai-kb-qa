@@ -21,6 +21,12 @@ export {
 } from './prompt-builder';
 
 export {
+  buildRewriteMessages,
+  heuristicStandaloneQuery,
+  needsRewrite,
+} from './query-rewrite';
+
+export {
   AppError,
   BadRequestError,
   ConflictError,

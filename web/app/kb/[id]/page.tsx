@@ -120,6 +120,14 @@ export default function KbDetailPage() {
     void loadDocs();
   }, [loadDocs]);
 
+  // 入库已转后台任务：有 PROCESSING/PENDING 文档时轮询到终态，刷新/慢入库都能看到结果
+  const hasPending = (docs ?? []).some((d) => d.status === 'PROCESSING' || d.status === 'PENDING');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = setInterval(() => void loadDocs(), 3000);
+    return () => clearInterval(timer);
+  }, [hasPending, loadDocs]);
+
   // 引用跳转：带 ?doc=&chunk= 参数进来时自动打开并高亮
   useEffect(() => {
     const docId = search.get('doc');
@@ -148,14 +156,16 @@ export default function KbDetailPage() {
       return;
     }
     const total = files.length + (url.trim() ? 1 : 0);
-    try {
-      const summaries: string[] = [];
-      let done = 0;
-      let okCount = 0;
-      let failCount = 0;
-      for (const file of files) {
-        done += 1;
-        setStatus(`解析入库中（${done}/${total}）：${file.name}`);
+    const submitted: Array<{ id: string; label: string }> = [];
+    const summaries: string[] = [];
+    const failed: File[] = [];
+    let done = 0;
+
+    // 逐文件隔离失败：一个文件报错不拖垮整批，失败的留在队列里可单击重试
+    for (const file of files) {
+      done += 1;
+      try {
+        setStatus(`上传中（${done}/${total}）：${file.name}`);
         const form = new FormData();
         form.append('file', file);
         const doc = await apiUpload<Doc & { replacedCount?: number }>(
@@ -168,66 +178,94 @@ export default function KbDetailPage() {
         );
         setUploadPct(null);
         const replaced = doc.replacedCount ? '（已替换同名旧版本）' : '';
-        const ok = doc.status === 'READY';
-        if (ok) okCount += 1;
-        else failCount += 1;
-        summaries.push(
-          ok
-            ? `${doc.filename} 已入库${replaced}：${doc.chunkCount} 个分块`
-            : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
-        );
+        submitted.push({ id: doc.id, label: `${doc.filename}${replaced}` });
+      } catch (err) {
+        setUploadPct(null);
+        failed.push(file);
+        summaries.push(`${file.name} 上传失败：${(err as Error).message}`);
       }
-      if (url.trim()) {
-        done += 1;
-        setStatus(`解析入库中（${done}/${total}）：${url.trim()}`);
+    }
+    if (url.trim()) {
+      done += 1;
+      try {
+        setStatus(`抓取网页中（${done}/${total}）：${url.trim()}`);
         const form = new FormData();
         form.append('url', url.trim());
         const doc = await api<Doc>(`/kb/${kbId}/documents`, { method: 'POST', body: form });
-        const ok = doc.status === 'READY';
-        if (ok) okCount += 1;
-        else failCount += 1;
-        summaries.push(
-          ok
-            ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
-            : `${doc.filename} 入库失败：${doc.errorMessage ?? doc.status}`,
-        );
+        submitted.push({ id: doc.id, label: doc.filename });
+      } catch (err) {
+        summaries.push(`${url.trim()} 抓取失败：${(err as Error).message}`);
       }
-      setStatus(summaries.join('；'));
-      // 有失败必须如实报错，不能一律"完成 N 项入库"
-      if (failCount > 0) {
-        toast('err', `${failCount} 项入库失败（成功 ${okCount} 项），详情见上方列表`);
-      } else {
-        toast('ok', `完成 ${okCount} 项入库`);
-      }
-      setFiles([]);
-      setUrl('');
-      await loadDocs();
-    } catch (err) {
-      setUploadPct(null);
-      setStatus((err as Error).message);
-      toast('err', (err as Error).message);
     }
+
+    // 入库在后台跑（大文档向量化耗时），轮询到终态再汇报结果
+    let okCount = 0;
+    if (submitted.length > 0) {
+      setStatus(`解析入库中…（${submitted.length} 项）`);
+      const finalDocs = await pollDocsSettled(submitted.map((s) => s.id));
+      for (const item of submitted) {
+        const doc = finalDocs.get(item.id);
+        if (!doc) {
+          summaries.push(`${item.label} 入库结果未知，请刷新查看`);
+        } else if (doc.status === 'READY') {
+          okCount += 1;
+          summaries.push(`${item.label} 已入库：${doc.chunkCount} 个分块`);
+        } else {
+          summaries.push(`${item.label} 入库失败：${doc.errorMessage ?? doc.status}`);
+        }
+      }
+    }
+
+    setStatus(summaries.join('\n'));
+    // 有失败必须如实报错，不能一律"完成 N 项入库"；失败文件留在队列便于重试
+    const failCount = summaries.filter((s) => s.includes('失败')).length;
+    if (failCount > 0) {
+      toast('err', `${failCount} 项失败（成功 ${okCount} 项），失败项可重试`);
+    } else {
+      toast('ok', `完成 ${okCount} 项入库`);
+      setUrl('');
+    }
+    setFiles(failed);
+    await loadDocs();
+  }
+
+  /** 轮询后台入库到终态（READY/FAILED）；超时返回已知状态，不阻塞用户 */
+  async function pollDocsSettled(ids: string[]): Promise<Map<string, Doc>> {
+    const result = new Map<string, Doc>();
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline && result.size < ids.length) {
+      try {
+        const list = await api<Doc[]>(`/kb/${kbId}/documents`);
+        for (const doc of list) {
+          if (ids.includes(doc.id) && doc.status !== 'PROCESSING' && doc.status !== 'PENDING') {
+            result.set(doc.id, doc);
+          }
+        }
+      } catch {
+        /* 网络抖动：下一轮再试 */
+      }
+      if (result.size < ids.length) await new Promise((r) => setTimeout(r, 1000));
+    }
+    return result;
   }
 
   function addFiles(list: FileList | File[] | null) {
     if (!list) return;
-    const picked = Array.from(list).filter((f) => /\.(txt|md|pdf)$/i.test(f.name));
-    if (picked.length === 0) {
-      setStatus('仅支持 .txt / .md / .pdf 文件');
-      return;
+    const all = Array.from(list);
+    const picked = all.filter((f) => /\.(txt|md|pdf)$/i.test(f.name));
+    // 被过滤掉的文件必须显式告知，静默丢弃会让用户以为"少传了文件"
+    const rejected = all.filter((f) => !/\.(txt|md|pdf)$/i.test(f.name));
+    if (rejected.length > 0) {
+      toast('err', `不支持：${rejected.map((f) => f.name).join('、')}（仅 .txt / .md / .pdf）`);
     }
+    if (picked.length === 0) return;
     setFiles((prev) => [...prev, ...picked]);
   }
 
   async function retryDoc(docId: string) {
-    setStatus('重新入库中…');
+    setStatus('已重新提交入库，后台处理中…');
     try {
-      const doc = await api<Doc>(`/kb/${kbId}/documents/${docId}/retry`, { method: 'POST' });
-      setStatus(
-        doc.status === 'READY'
-          ? `${doc.filename} 已入库：${doc.chunkCount} 个分块`
-          : `入库失败：${doc.errorMessage ?? doc.status}`,
-      );
+      await api<Doc>(`/kb/${kbId}/documents/${docId}/retry`, { method: 'POST' });
       await loadDocs();
     } catch (err) {
       setStatus((err as Error).message);
@@ -495,7 +533,11 @@ export default function KbDetailPage() {
         ) : (
           <div className="hint">你以只读身份访问该知识库，可检索问答与查看原文，不能修改文档。</div>
         )}
-        {status && <div className="status">{status}</div>}
+        {status && (
+          <div className="status" style={{ whiteSpace: 'pre-line' }}>
+            {status}
+          </div>
+        )}
       </div>
 
       <div className="doc-layout">
@@ -517,8 +559,10 @@ export default function KbDetailPage() {
                   <div className="meta">{doc.errorMessage}</div>
                 )}
               </div>
-              {canWrite && doc.status === 'FAILED' && (
-                <button className="inline" onClick={() => void retryDoc(doc.id)}>重试</button>
+              {canWrite && doc.status !== 'READY' && (
+                <button className="inline" onClick={() => void retryDoc(doc.id)}>
+                  {doc.status === 'FAILED' ? '重试' : '强制重跑'}
+                </button>
               )}
               {canWrite && (
                 <button className="inline danger" onClick={() => void removeDoc(doc.id)}>删除</button>

@@ -12,7 +12,7 @@ import * as kbRoute from '@/app/api/kb/route';
 import * as memberRoute from '@/app/api/kb/[id]/members/[memberId]/route';
 import * as membersRoute from '@/app/api/kb/[id]/members/route';
 import { retrieve } from '@/lib/rag/retriever';
-import { call, expectJson, registerUser, resetState } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -49,6 +49,7 @@ async function seedSharedKb(targetEmail: string, role: 'viewer' | 'editor') {
     { form },
     { id: kb.id },
   );
+  await waitForDocSettled(doc.id);
 
   cookieJar.clear();
   const target = await registerUser(register, { email: targetEmail });

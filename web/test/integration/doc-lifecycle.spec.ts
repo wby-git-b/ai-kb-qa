@@ -12,7 +12,7 @@ import * as kbRoute from '@/app/api/kb/route';
 import * as membersRoute from '@/app/api/kb/[id]/members/route';
 import { prisma } from '@/lib/db';
 import { retrieve } from '@/lib/rag/retriever';
-import { call, expectJson, registerUser, resetState, type TestUser } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled, type TestUser } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -59,7 +59,7 @@ describe('同名替换（增量更新）', () => {
   it('同库同名文件重传后旧版被替换，检索命中新内容', async () => {
     const kbId = await createKb();
 
-    await expectJson(
+    const oldDoc = await expectJson<{ id: string }>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kbId}/documents`,
@@ -67,7 +67,8 @@ describe('同名替换（增量更新）', () => {
       { form: uploadForm('制度.md', '# 制度\n\n旧版规定：报销单在每月 10 日前提交。') },
       { id: kbId },
     );
-    await expectJson(
+    await waitForDocSettled(oldDoc.id);
+    const newDoc = await expectJson<{ id: string }>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kbId}/documents`,
@@ -75,6 +76,7 @@ describe('同名替换（增量更新）', () => {
       { form: uploadForm('制度.md', '# 制度\n\n新版规定：报销单在每月 25 日前提交。') },
       { id: kbId },
     );
+    await waitForDocSettled(newDoc.id);
 
     const docs = await expectJson<Doc[]>(
       documentsRoute.GET,
@@ -108,7 +110,7 @@ describe('同名替换（增量更新）', () => {
 describe('失败重试', () => {
   it('FAILED 文档凭落库原文重跑入库回到 READY', async () => {
     const kbId = await createKb();
-    const doc = await expectJson<Doc>(
+    const uploaded = await expectJson<Doc>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kbId}/documents`,
@@ -116,6 +118,7 @@ describe('失败重试', () => {
       { form: uploadForm('重试.md', '# 重试资料\n\n重试后的内容应当可以被检索到。') },
       { id: kbId },
     );
+    const doc = (await waitForDocSettled(uploaded.id)) as unknown as Doc;
     expect(doc.status).toBe('READY');
 
     // 模拟入库失败（分块被清、状态 FAILED，但原文仍在）
@@ -125,7 +128,7 @@ describe('失败重试', () => {
       data: { status: 'FAILED', errorMessage: '模拟失败', chunkCount: 0 },
     });
 
-    const retried = await expectJson<Doc>(
+    await expectJson(
       retryRoute.POST,
       'POST',
       `/api/kb/${kbId}/documents/${doc.id}/retry`,
@@ -133,6 +136,7 @@ describe('失败重试', () => {
       {},
       { id: kbId, docId: doc.id },
     );
+    const retried = (await waitForDocSettled(doc.id)) as unknown as Doc;
     expect(retried.status).toBe('READY');
     expect(retried.chunkCount).toBeGreaterThan(0);
     expect(retried.errorMessage).toBeNull();
@@ -143,7 +147,7 @@ describe('失败重试', () => {
 
   it('READY 文档重试是无操作幂等', async () => {
     const kbId = await createKb();
-    const doc = await expectJson<Doc>(
+    const uploaded = await expectJson<Doc>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kbId}/documents`,
@@ -151,6 +155,8 @@ describe('失败重试', () => {
       { form: uploadForm('幂等.md', '# 幂等\n\n内容。') },
       { id: kbId },
     );
+    const doc = (await waitForDocSettled(uploaded.id)) as unknown as Doc;
+    expect(doc.status).toBe('READY');
 
     const again = await expectJson<Doc>(
       retryRoute.POST,
@@ -174,6 +180,8 @@ describe('失败重试', () => {
       { form: uploadForm('缺原文.md', '# 无原文\n\n内容。') },
       { id: kbId },
     );
+    // 等后台入库结束再改状态，避免 ingest 把 FAILED 竞态改回 READY
+    await waitForDocSettled(doc.id);
     await prisma.document.update({
       where: { id: doc.id },
       data: { status: 'FAILED', content: null },
@@ -200,6 +208,7 @@ describe('失败重试', () => {
       { form: uploadForm('a.md', '# a\n\n内容。') },
       { id: kbId },
     );
+    await waitForDocSettled(doc.id);
     await prisma.document.update({ where: { id: doc.id }, data: { status: 'FAILED' } });
 
     cookieJar.clear();

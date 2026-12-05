@@ -151,7 +151,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
     });
   }, [conversation.id]);
 
-  const { messages, sendMessage, status, error, stop, regenerate, resumeStream } = useChat<ChatUIMessage>({
+  const { messages, sendMessage, status, error, stop, regenerate } = useChat<ChatUIMessage>({
     id: conversation.id,
     // 只在初始化时生效：此处已拿到完整历史，历史消息才能正确回显
     messages: toUiMessages(conversation.messages),
@@ -294,8 +294,10 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
       {error && (
         <div className="status err">
           出错：{error.message}
-          <button className="inline secondary" style={{ marginLeft: 10 }} onClick={() => void resumeStream()}>
-            重试
+          {/* 错误态的"重试"= 重新生成：流已结束，resumeStream 只会收到 204 假装没反应。
+              断线续传由 useChat 的 resume 自动完成，不需要用户手动点。 */}
+          <button className="inline secondary" style={{ marginLeft: 10 }} onClick={() => void regenerate()}>
+            重新生成
           </button>
         </div>
       )}

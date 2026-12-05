@@ -8,7 +8,7 @@ import * as conversationsRoute from '@/app/api/conversations/route';
 import * as metricsRoute from '@/app/api/health/metrics/route';
 import * as kbRoute from '@/app/api/kb/route';
 import * as documentsRoute from '@/app/api/kb/[id]/documents/route';
-import { call, expectJson, registerUser, resetState } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
 
@@ -27,7 +27,7 @@ describe('指标暴露', () => {
 
     const form = new FormData();
     form.append('file', new File(['报销单须在每月 25 日前提交。'], '报销制度.md', { type: 'text/markdown' }));
-    await expectJson(
+    const doc = await expectJson<{ id: string }>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kb.id}/documents`,
@@ -35,6 +35,7 @@ describe('指标暴露', () => {
       { form },
       { id: kb.id },
     );
+    await waitForDocSettled(doc.id);
 
     const conv = await expectJson<{ id: string }>(
       conversationsRoute.POST,

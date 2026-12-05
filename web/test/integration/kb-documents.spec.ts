@@ -8,7 +8,7 @@ import * as docDetailRoute from '@/app/api/kb/[id]/documents/[docId]/route';
 import * as documentsRoute from '@/app/api/kb/[id]/documents/route';
 import * as kbDetailRoute from '@/app/api/kb/[id]/route';
 import * as kbRoute from '@/app/api/kb/route';
-import { call, expectJson, registerUser, resetState } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -107,7 +107,7 @@ describe('文档上传入库', () => {
   it('上传 md：解析 → 分块（偏移量可还原原文）→ 状态 READY', async () => {
     const kb = await createKb();
 
-    const doc = await expectJson<Doc>(
+    const uploaded = await expectJson<Doc>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kb.id}/documents`,
@@ -115,6 +115,8 @@ describe('文档上传入库', () => {
       { form: uploadForm('报销制度.md', SAMPLE_MD) },
       { id: kb.id },
     );
+    // 入库转后台：上传接口立即回 PROCESSING，轮询到终态再断言
+    const doc = (await waitForDocSettled(uploaded.id)) as unknown as Doc;
 
     expect(doc.status).toBe('READY');
     expect(doc.filename).toBe('报销制度.md');
@@ -140,7 +142,7 @@ describe('文档上传入库', () => {
 
   it('上传 txt 后文档详情返回按 chunkIndex 排序的分块', async () => {
     const kb = await createKb();
-    const doc = await expectJson<Doc>(
+    const uploaded = await expectJson<Doc>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kb.id}/documents`,
@@ -148,6 +150,7 @@ describe('文档上传入库', () => {
       { form: uploadForm('note.txt', 'x'.repeat(2500), 'text/plain') },
       { id: kb.id },
     );
+    const doc = (await waitForDocSettled(uploaded.id)) as unknown as Doc;
     expect(doc.status).toBe('READY');
     expect(doc.chunkCount).toBe(3); // 1000/200 滑窗
 

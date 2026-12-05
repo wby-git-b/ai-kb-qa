@@ -105,6 +105,20 @@ export async function resetState(): Promise<void> {
   await flushTestRedis();
 }
 
+/**
+ * 入库已转后台任务（上传/重试立即返回 PROCESSING）：
+ * 轮询等文档到终态并返回最终记录，避免测试假红。
+ */
+export async function waitForDocSettled(docId: string, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const doc = await prisma.document.findUnique({ where: { id: docId } });
+    if (doc && doc.status !== 'PROCESSING' && doc.status !== 'PENDING') return doc;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`文档 ${docId} 入库超时未达终态`);
+}
+
 /** 收尾：断开 Prisma，避免 vitest 进程被连接池挂住 */
 export async function closeDb(): Promise<void> {
   await prisma.$disconnect();

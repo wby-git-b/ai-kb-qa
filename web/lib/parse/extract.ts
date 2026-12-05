@@ -1,5 +1,5 @@
 import { lookup } from 'node:dns/promises';
-import { assertSafeHttpUrl, normalizeText, type UrlResolver } from '@ai-kb/core';
+import { assertSafeHttpUrl, fnv1a, normalizeText, type UrlResolver } from '@ai-kb/core';
 import * as cheerio from 'cheerio';
 
 /** 生产用 DNS 解析器：返回全部 A/AAAA 记录供 SSRF 校验 */
@@ -21,6 +21,21 @@ export const ALLOWED_UPLOAD_MIME_TYPES = [
 export function extensionOf(filename: string): string {
   const idx = filename.lastIndexOf('.');
   return idx >= 0 ? filename.slice(idx).toLowerCase() : '';
+}
+
+/**
+ * URL 入库文件名：hostname + path 摘要 + URL 哈希后缀。
+ * 只用 hostname 会同站不同页互删（同名替换语义撞车），哈希后缀保证不同 URL 永不同名；
+ * 同一 URL 重抓得到相同文件名，仍命中"同名替换 = 新版本"语义。
+ */
+export function filenameFromUrl(sourceUrl: string): string {
+  const url = new URL(sourceUrl);
+  const path = url.pathname.replace(/\/+$/, '');
+  const raw = `${url.hostname}${path}`;
+  // 保留中英文与常见分隔符，其余替换为 _，并截断防止超长文件名
+  const readable = raw.replace(/[^\w.\-一-龥]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  const hash = fnv1a(sourceUrl).toString(36);
+  return `${readable || 'page'}_${hash}.html`;
 }
 
 export function decodeText(buf: Buffer | Uint8Array): string {

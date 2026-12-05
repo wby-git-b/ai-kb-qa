@@ -12,7 +12,7 @@ import * as kbRoute from '@/app/api/kb/route';
 import * as documentsRoute from '@/app/api/kb/[id]/documents/route';
 import * as retrieveRoute from '@/app/api/kb/[id]/retrieve/route';
 import * as statsRoute from '@/app/api/stats/route';
-import { call, expectJson, registerUser, resetState } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -45,7 +45,7 @@ async function seedKbWithDocs(): Promise<string> {
   ] as const) {
     const form = new FormData();
     form.append('file', new File([content], filename, { type: 'text/markdown' }));
-    await expectJson(
+    const doc = await expectJson<{ id: string }>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kb.id}/documents`,
@@ -53,6 +53,7 @@ async function seedKbWithDocs(): Promise<string> {
       { form },
       { id: kb.id },
     );
+    await waitForDocSettled(doc.id);
   }
   return kb.id;
 }

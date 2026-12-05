@@ -1,4 +1,4 @@
-import { BadRequestError, BlockedUrlError, ConflictError } from '@ai-kb/core';
+import { BadRequestError, BlockedUrlError, ConflictError, fnv1a } from '@ai-kb/core';
 import { Prisma } from '@prisma/client';
 import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
@@ -11,6 +11,7 @@ import {
   extensionOf,
   extractTextFromPdf,
   extractTextFromUrl,
+  filenameFromUrl,
 } from '@/lib/parse/extract';
 import { ingestDocument } from '@/lib/rag/ingest';
 import { enforceNamed } from '@/lib/ratelimit';
@@ -79,7 +80,8 @@ export const POST = withRoute(
         sourceUrl = urlField.trim();
         text = await extractTextFromUrl(sourceUrl, { maxBytes: env.FETCH_MAX_BYTES });
         source = 'url';
-        filename = `${new URL(sourceUrl).hostname}.html`;
+        // 同站不同页面必须各自成文档：只用 hostname 会让第二篇同站文章顶掉第一篇
+        filename = filenameFromUrl(sourceUrl);
         mimeType = 'text/html';
         sizeBytes = Buffer.byteLength(text, 'utf8');
       } else {
@@ -164,10 +166,17 @@ export const POST = withRoute(
       throw err;
     }
 
-    await ingestDocument({ documentId: document.id, knowledgeBaseId: id, text });
+    // 入库转后台：立即返回 PROCESSING，前端轮询到 READY/FAILED。
+    // 同步等待会让大文档向量化（数百次 embed 调用）顶掉路由 maxDuration/反向代理超时，
+    // 客户端拿到网络异常、文档却卡在 PROCESSING 无人处理。
+    void ingestDocument({ documentId: document.id, knowledgeBaseId: id, text }).catch((err) => {
+      // ingestDocument 内部已兜底置 FAILED，这里的 catch 只防"落库前抛出"的意外
+      logEvent('error', 'ingest_unexpected_error', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    });
 
-    const result = await prisma.document.findUnique({ where: { id: document.id } });
     // replacedCount 让前端能明确提示"覆盖旧版本"，而不是和新上传长得一模一样
-    return jsonOk({ ...result, replacedCount: replaced.count }, 201);
+    return jsonOk({ ...document, replacedCount: replaced.count }, 201);
   },
 );

@@ -12,7 +12,7 @@ import * as kbRoute from '@/app/api/kb/route';
 import * as documentsRoute from '@/app/api/kb/[id]/documents/route';
 import { prisma } from '@/lib/db';
 import { retrieve } from '@/lib/rag/retriever';
-import { call, expectJson, registerUser, resetState } from '../helpers/api';
+import { call, expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -47,7 +47,7 @@ async function seedKbWithDocs(): Promise<{ kbId: string; convId: string }> {
   ] as const) {
     const form = new FormData();
     form.append('file', new File([content], filename, { type: 'text/markdown' }));
-    await expectJson(
+    const doc = await expectJson<{ id: string }>(
       documentsRoute.POST,
       'POST',
       `/api/kb/${kb.id}/documents`,
@@ -55,6 +55,8 @@ async function seedKbWithDocs(): Promise<{ kbId: string; convId: string }> {
       { form },
       { id: kb.id },
     );
+    // 后台入库完成后再进问答用例，否则检索抢跑会假红
+    await waitForDocSettled(doc.id);
   }
 
   const conv = await expectJson<Conversation>(

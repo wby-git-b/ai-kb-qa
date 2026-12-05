@@ -14,7 +14,7 @@ import {
   createReadDocumentTool,
   type KbToolContext,
 } from '@/lib/pi/extension';
-import { expectJson, registerUser, resetState } from '../helpers/api';
+import { expectJson, registerUser, resetState, waitForDocSettled } from '../helpers/api';
 import { cookieJar } from '../helpers/next-headers-mock';
 
 vi.mock('next/headers', async () => await import('../helpers/next-headers-mock'));
@@ -70,7 +70,7 @@ async function seedSharedKb(): Promise<Seed> {
   });
   const form = new FormData();
   form.append('file', new File([DOC], '报销制度.md', { type: 'text/markdown' }));
-  await expectJson(
+  const doc = await expectJson<{ id: string }>(
     documentsRoute.POST,
     'POST',
     `/api/kb/${kb.id}/documents`,
@@ -78,6 +78,7 @@ async function seedSharedKb(): Promise<Seed> {
     { form },
     { id: kb.id },
   );
+  await waitForDocSettled(doc.id);
 
   cookieJar.clear();
   const member = await registerUser(register, { email: 'member@test.local' });

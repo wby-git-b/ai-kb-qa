@@ -30,11 +30,11 @@ const FEATURES = [
 
 const STEPS = ['上传文档', '解析分块', '向量化入库', '提问检索', '流式回答', '引用回跳原文'];
 
-/** 评测实测数字（web/eval/report.md，22 条黄金用例）——门面最硬的证据 */
+/** 评测实测数字（web/eval/report.md，28 条黄金用例）——门面最硬的证据 */
 const METRICS = [
-  { value: '100%', label: '检索命中 hit@4', detail: '22 / 22 条黄金用例' },
-  { value: '94.7%', label: '引用词面忠实度', detail: '36 / 38 条引用有词面依据' },
-  { value: '0.95', label: 'LLM 语义评审', detail: '22 条均值（0~1，1=完全忠实）' },
+  { value: '100%', label: '检索命中 hit@4', detail: '28 / 28 条黄金用例' },
+  { value: '100%', label: '引用词面忠实度', detail: '41 / 41 条引用有词面依据' },
+  { value: '100%', label: '负例拒答 · 注入阻断', detail: '答不了的不编 · 资料里的指令不执行' },
 ];
 
 export default async function LandingPage() {
@@ -109,7 +109,7 @@ export default async function LandingPage() {
         ))}
       </div>
       <p className="metric-caption">
-        评测口径：22 条黄金用例离线评测（embedding=mock），<code>npm run eval</code> 可复现；真实向量回归
+        评测口径：28 条黄金用例（embedding=mock），<code>npm run eval</code> 可复现；真实向量回归
         <code> npm run eval:real</code>。
       </p>
 

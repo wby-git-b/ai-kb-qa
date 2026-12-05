@@ -78,7 +78,7 @@ web/               ← Next.js 全栈
 - **可观测性**：`/api/health/metrics` 暴露 Prometheus 指标（请求量/延迟、检索耗时与命中、入库成败、问答引擎分布），埋点集中在 `withRoute` 与 RAG 链路，标签基数有界
 - **数据一致性**：Prisma 迁移（`migrate deploy`），入库重试幂等（先清理旧分块）
 - **镜像瘦身**：`output: 'standalone'` 只带 trace 产物 + 独立 Prisma CLI 工具链，运行层不整树拷 node_modules
-- **评测驱动**：22 条黄金用例，输出 `hit@k`、回答关键词命中率与**回答忠实度**（词面引用核对离线跑 + LLM 语义评审 0~2 打分）；实测 **hit@4 100%（22/22）、词面引用忠实度 94.7%、LLM 评审 0.95**（mock 向量口径，见 `web/eval/report.md`）；`npm run eval:real` 做真实向量回归；CI 中命中率与忠实度双阈值兜底
+- **评测驱动**：28 条黄金用例（事实问答 / 多轮追问 / 负例拒答 / 提示注入），输出 `hit@k`、回答关键词命中率、**回答忠实度**（词面引用核对离线跑 + LLM 语义评审 0~2 打分）与负例拒答率；实测 **hit@4 100%（28/28）、词面引用忠实度 100%、负例拒答 100%、注入阻断 100%**（见 `web/eval/report.md`）；`npm run eval:real` 做真实向量回归；CI 中命中率/忠实度/拒答率多阈值兜底
 
 ## 快速开始
 
@@ -205,7 +205,7 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 
 - 单元测试：分块偏移量、Prompt 截断、Mock 向量相似度、配置校验、SSRF（IPv4/IPv6/IPv4-mapped/十进制写法）、限流窗口、refresh 轮换与重放
 - 迁移验证：CI 在真实 pgvector 上跑 `migrate deploy`，断言扩展与 HNSW 索引存在
-- RAG 评测：`web/scripts/fixtures.ts` 固定文档 + 22 条用例，输出 `web/eval/report.md`
+- RAG 评测：`web/scripts/fixtures.ts` 固定文档 + 28 条用例（含多轮/负例/注入），输出 `web/eval/report.md`
 
 ## 环境要求
 

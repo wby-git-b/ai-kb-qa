@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
+import { formatDate } from '@/lib/format';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useToast } from '@/components/toast';
 
@@ -112,7 +113,7 @@ export default function InvitePage() {
         <div style={{ fontSize: 18, fontWeight: 600, margin: '4px 0 8px' }}>「{invite.kbName}」</div>
         <div className="hint">
           受邀邮箱 {invite.email} · 角色 {ROLE_LABEL[invite.role]} ·{' '}
-          {new Date(invite.expiresAt).toLocaleDateString('zh-CN')} 前有效
+          {formatDate(invite.expiresAt)} 前有效
         </div>
 
         {!invite.valid ? (

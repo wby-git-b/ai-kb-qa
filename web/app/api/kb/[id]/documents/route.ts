@@ -1,6 +1,7 @@
 import { BadRequestError, BlockedUrlError, ConflictError, fnv1a } from '@ai-kb/core';
 import { Prisma } from '@prisma/client';
 import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { getServiceConfig } from '@/lib/env';
 import { assertSameOrigin, jsonOk, logEvent, withRoute } from '@/lib/http';
@@ -174,6 +175,13 @@ export const POST = withRoute(
       logEvent('error', 'ingest_unexpected_error', {
         message: err instanceof Error ? err.message : String(err),
       });
+    });
+
+    await logActivity({
+      knowledgeBaseId: id,
+      actorId: user.userId,
+      kind: replaced.count > 0 ? 'doc_replaced' : 'doc_uploaded',
+      target: filename,
     });
 
     // replacedCount 让前端能明确提示"覆盖旧版本"，而不是和新上传长得一模一样

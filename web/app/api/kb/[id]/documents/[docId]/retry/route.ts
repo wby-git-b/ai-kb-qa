@@ -1,5 +1,6 @@
 import { BadRequestError, NotFoundError } from '@ai-kb/core';
 import { requireKbAccess, requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, logEvent, withRoute } from '@/lib/http';
 import { ingestDocument } from '@/lib/rag/ingest';
@@ -36,6 +37,12 @@ export const POST = withRoute(
     await prisma.document.update({
       where: { id: docId },
       data: { status: 'PROCESSING', errorMessage: null },
+    });
+    await logActivity({
+      knowledgeBaseId: id,
+      actorId: user.userId,
+      kind: 'doc_retried',
+      target: document.filename,
     });
     void ingestDocument({ documentId: docId, knowledgeBaseId: id, text: document.content }).catch(
       (err) => {

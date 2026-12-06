@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client';
 import { copyToClipboard } from '@/lib/clipboard';
+import { formatDate } from '@/lib/format';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useConfirm } from '@/components/confirm';
 import Skeleton from '@/components/skeleton';
@@ -247,7 +248,7 @@ export default function MembersPanel({ kbId, kbName, role }: Props) {
                       {ROLE_LABEL[inv.role]} ·{' '}
                       {new Date(inv.expiresAt).getTime() < Date.now()
                         ? '已过期，需重新邀请'
-                        : `${new Date(inv.expiresAt).toLocaleDateString('zh-CN')} 前有效`}
+                        : `${formatDate(inv.expiresAt)} 前有效`}
                     </div>
                   </div>
                   <button className="inline secondary" onClick={() => void copyLink(inv.invitePath)}>

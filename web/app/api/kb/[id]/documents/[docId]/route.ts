@@ -1,5 +1,6 @@
 import { NotFoundError } from '@ai-kb/core';
 import { requireKb, requireKbAccess, requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 
@@ -39,6 +40,12 @@ export const DELETE = withRoute(
     if (!document) throw new NotFoundError('文档不存在');
 
     await prisma.document.delete({ where: { id: docId } });
+    await logActivity({
+      knowledgeBaseId: id,
+      actorId: user.userId,
+      kind: 'doc_deleted',
+      target: document.filename,
+    });
     return jsonOk({ ok: true });
   },
 );

@@ -18,6 +18,7 @@ model User {
   knowledgeBases KnowledgeBase[]
   kbMemberships KbMember[]
   sentInvitations Invitation[]
+  activities    Activity[]
   conversations Conversation[]
 }
 
@@ -42,6 +43,7 @@ model KnowledgeBase {
   documents   Document[]
   members     KbMember[]
   invitations Invitation[]
+  activities  Activity[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -83,6 +85,38 @@ model Invitation {
 
   @@unique([knowledgeBaseId, email])
   @@index([email])
+}
+
+enum ActivityKind {
+  kb_created
+  kb_renamed
+  doc_uploaded
+  doc_replaced
+  doc_deleted
+  doc_retried
+  member_added
+  member_invited
+  member_joined
+  member_role_changed
+  member_removed
+  member_left
+  invite_revoked
+}
+
+/// 知识库动态（追加写审计）：谁在什么时候做了什么。
+/// target/detail 冗余存名字——对象删掉后历史仍然可读
+model Activity {
+  id              String        @id @default(uuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  actorId         String
+  actor           User          @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  kind            ActivityKind
+  target          String?
+  detail          String?
+  createdAt       DateTime      @default(now())
+
+  @@index([knowledgeBaseId, createdAt])
 }
 
 enum DocumentStatus {

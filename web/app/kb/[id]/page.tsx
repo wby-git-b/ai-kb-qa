@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUpload, isUnauthorized } from '@/lib/client';
 import { ROLE_LABEL } from '@/lib/labels';
+import ActivityFeed from '@/components/activity-feed';
 import { useConfirm } from '@/components/confirm';
 import MembersPanel from '@/components/members-panel';
 import Skeleton from '@/components/skeleton';
@@ -538,6 +539,7 @@ export default function KbDetailPage() {
       </div>
 
       <MembersPanel kbId={kbId} kbName={kbName} role={role} />
+      <ActivityFeed kbId={kbId} />
     </div>
   );
 }

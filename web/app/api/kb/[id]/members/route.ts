@@ -1,5 +1,6 @@
 import { ConflictError } from '@ai-kb/core';
 import { requireKbAccess, requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import { inviteExpiry, invitePath, newInviteToken } from '@/lib/invites';
@@ -78,6 +79,13 @@ export const POST = withRoute(
         // 复邀：换新 token + 重置有效期，旧链接立即作废
         update: { role: body.role, token: newInviteToken(), expiresAt: inviteExpiry(), invitedById: user.userId },
       });
+      await logActivity({
+        knowledgeBaseId: id,
+        actorId: user.userId,
+        kind: 'member_invited',
+        target: invitation.email,
+        detail: invitation.role,
+      });
       return jsonOk(
         {
           type: 'invitation',
@@ -108,6 +116,13 @@ export const POST = withRoute(
     // 直接加成功后清掉该邮箱的遗留邀请，避免待接受列表里挂着已生效的人
     await prisma.invitation.deleteMany({
       where: { knowledgeBaseId: id, email: body.email },
+    });
+    await logActivity({
+      knowledgeBaseId: id,
+      actorId: user.userId,
+      kind: 'member_added',
+      target: target.email,
+      detail: body.role,
     });
     return jsonOk(
       {

@@ -72,6 +72,7 @@ web/               ← Next.js 全栈
 - **产品化前端**：落地页、Toast、确认对话框、骨架屏、深色模式、loading / error / 404 全局兜底、路由守卫（middleware）
 - **鉴权**：cookie 会话；access token 短期 + refresh token 轮换，**旧 token 重放即吊销该用户全部会话**，登出立即失效（服务端可吊销）
 - **协作共享**：知识库按成员共享，三级角色——owner（管库/管成员）、editor（改文档）、viewer（检索问答只读）；按邮箱邀请：已注册用户直接生效，未注册邮箱生成邀请链接（7 天有效、绑定受邀邮箱，注册/登录后自助加入）；成员可自行退出；非成员访问统一 404 不泄露存在性
+- **活动痕迹**：知识库级审计时间线——谁建库/改名/上传/替换/删除文档、邀请/入伙/改角色/移除成员，全员可见（协作透明），对象删除后历史仍可读（target 冗余存名）
 - **安全基线**：配置缺失/弱密钥启动即失败；网页抓取做 SSRF 校验（拒绝内网/回环/链路本地/云元数据、逐跳校验重定向、响应体限流）；写请求校验同源；统一错误不泄露内部细节
 - **稳定性**：Redis 缓存与限流 fail-open；SSE 并发闸门；结构化日志 + requestId
 - **会话管理**：删除 / 重命名 / 加载更早消息（游标翻页）；停止生成 / 重新生成 / 复制回答
@@ -211,6 +212,7 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 | GET | `/api/kb/:id/invites` | 待接受邀请列表（仅 owner，含可复制链接） |
 | DELETE | `/api/kb/:id/invites/:inviteId` | 撤销邀请（仅 owner） |
 | GET/POST | `/api/invites/:token` | 邀请预览（公开）/ 接受邀请（需受邀邮箱登录） |
+| GET | `/api/kb/:id/activities` | 知识库动态时间线（全员可见，`?limit=&before=` 游标翻页） |
 | GET/POST | `/api/conversations` | 会话列表 / 创建 |
 | GET/DELETE | `/api/conversations/:id` | 会话详情（`?limit=` 取最近消息）/ 删除 |
 | POST | `/api/chat` | **流式问答**（UIMessage Stream，`mode`: `pi`/`agentic`/`rag`） |

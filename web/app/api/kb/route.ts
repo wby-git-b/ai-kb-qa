@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import { createKbSchema, parseJsonBody } from '@/lib/validation';
@@ -34,5 +35,6 @@ export const POST = withRoute('POST /api/kb', async (_meta, req: Request) => {
   const kb = await prisma.knowledgeBase.create({
     data: { name: body.name, description: body.description, ownerId: user.userId },
   });
+  await logActivity({ knowledgeBaseId: kb.id, actorId: user.userId, kind: 'kb_created', target: kb.name });
   return jsonOk(kb, 201);
 });

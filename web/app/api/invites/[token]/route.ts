@@ -1,5 +1,6 @@
 import { BadRequestError, ForbiddenError, NotFoundError } from '@ai-kb/core';
 import { requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 
@@ -82,6 +83,12 @@ export const POST = withRoute(
       }),
       prisma.invitation.delete({ where: { id: inv.id } }),
     ]);
+    await logActivity({
+      knowledgeBaseId: inv.knowledgeBaseId,
+      actorId: user.userId,
+      kind: 'member_joined',
+      target: inv.email,
+    });
 
     return jsonOk(
       {

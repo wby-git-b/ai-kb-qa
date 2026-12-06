@@ -1,5 +1,6 @@
 import { NotFoundError } from '@ai-kb/core';
 import { requireKbAccess, requireUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 
@@ -16,13 +17,20 @@ export const DELETE = withRoute(
     const { id, inviteId } = await params;
     await requireKbAccess(user.userId, id, 'owner');
 
-    // 按 knowledgeBaseId 双条件删除：不能越库删别人家的邀请
-    const { count } = await prisma.invitation.deleteMany({
+    // 先按库范围取出（拿邮箱留痕），再删除：不能越库删别人家的邀请
+    const inv = await prisma.invitation.findFirst({
       where: { id: inviteId, knowledgeBaseId: id },
     });
-    if (count === 0) {
+    if (!inv) {
       throw new NotFoundError('邀请不存在或已失效');
     }
+    await prisma.invitation.delete({ where: { id: inv.id } });
+    await logActivity({
+      knowledgeBaseId: id,
+      actorId: user.userId,
+      kind: 'invite_revoked',
+      target: inv.email,
+    });
     return jsonOk({ ok: true });
   },
 );

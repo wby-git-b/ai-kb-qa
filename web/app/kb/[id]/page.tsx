@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUpload, isUnauthorized } from '@/lib/client';
+import { ROLE_LABEL } from '@/lib/labels';
 import { useConfirm } from '@/components/confirm';
+import MembersPanel from '@/components/members-panel';
 import Skeleton from '@/components/skeleton';
 import { useToast } from '@/components/toast';
 
@@ -26,21 +28,6 @@ interface Doc {
   content?: string | null;
   chunks?: Chunk[];
 }
-
-interface Member {
-  id: string;
-  /** 账号 id：识别"自己那一行"（成员记录 id 与账号 id 不同） */
-  userId?: string;
-  role: 'owner' | 'viewer' | 'editor';
-  email: string;
-  name: string | null;
-}
-
-const ROLE_LABEL: Record<string, string> = {
-  owner: '所有者',
-  editor: '可编辑',
-  viewer: '只读',
-};
 
 const STATUS_LABEL: Record<string, string> = {
   READY: '已入库',
@@ -75,26 +62,9 @@ export default function KbDetailPage() {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [myUserId, setMyUserId] = useState<string | null>(null);
-  const [memberEmail, setMemberEmail] = useState('');
-  const [memberRole, setMemberRole] = useState<'viewer' | 'editor'>('viewer');
   const canWrite = role === 'owner' || role === 'editor';
 
-  const loadMembers = useCallback(async () => {
-    try {
-      const data = await api<{ myUserId: string; owner: Member | null; members: Member[] }>(
-        `/kb/${kbId}/members`,
-      );
-      setMyUserId(data.myUserId);
-      setMembers([...(data.owner ? [data.owner] : []), ...data.members]);
-    } catch {
-      // 成员列表加载失败不阻塞文档管理
-    }
-  }, [kbId]);
-
   useEffect(() => {
-    void loadMembers();
     api<{ name: string; description: string | null; role: 'owner' | 'editor' | 'viewer' }>(
       `/kb/${kbId}`,
     )
@@ -110,7 +80,7 @@ export default function KbDetailPage() {
         setAccessError(message);
         if (isUnauthorized(err)) router.push('/login');
       });
-  }, [kbId, loadMembers, router]);
+  }, [kbId, router]);
 
   const loadDocs = useCallback(async () => {
     try {
@@ -324,70 +294,6 @@ export default function KbDetailPage() {
       if (activeDoc?.id === docId) setActiveDoc(null);
       toast('ok', '文档已删除');
       await loadDocs();
-    } catch (err) {
-      toast('err', (err as Error).message);
-    }
-  }
-
-  async function addMember() {
-    const email = memberEmail.trim();
-    if (!email) return;
-    try {
-      await api(`/kb/${kbId}/members`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, role: memberRole }),
-      });
-      setMemberEmail('');
-      await loadMembers();
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-  }
-
-  async function changeMemberRole(memberId: string, nextRole: 'viewer' | 'editor') {
-    try {
-      await api(`/kb/${kbId}/members/${memberId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: nextRole }),
-      });
-      toast('ok', '角色已更新');
-      await loadMembers();
-    } catch (err) {
-      toast('err', (err as Error).message);
-      await loadMembers(); // 失败也刷新：下拉框停留在未生效的角色上会误导
-    }
-  }
-
-  async function removeMember(memberId: string) {
-    const ok = await confirm({
-      title: '移除成员',
-      body: '确认移除该成员？移除后其将无法访问此知识库。',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
-      toast('ok', '成员已移除');
-      await loadMembers();
-    } catch (err) {
-      toast('err', (err as Error).message);
-    }
-  }
-
-  /** 成员自助退出共享（复用 DELETE /members/:id 的自退语义） */
-  async function leaveKb(memberId: string) {
-    const ok = await confirm({
-      title: '退出共享',
-      body: `确认退出「${kbName}」？退出后将无法访问该知识库，需重新被邀请。`,
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await api(`/kb/${kbId}/members/${memberId}`, { method: 'DELETE' });
-      toast('ok', '已退出该知识库');
-      router.push('/kb');
     } catch (err) {
       toast('err', (err as Error).message);
     }
@@ -631,58 +537,7 @@ export default function KbDetailPage() {
         </div>
       </div>
 
-      <div className="card">
-        <h2>成员（{members === null ? '…' : members.length}）</h2>
-        {members === null && <Skeleton lines={2} />}
-        {(members ?? []).map((member) => (
-          <div key={member.id} className="list-item">
-            <div className="grow">
-              <div className="title">{member.name || member.email}</div>
-              <div className="meta">{member.email}</div>
-            </div>
-            {role === 'owner' && member.role !== 'owner' ? (
-              <>
-                <select
-                  value={member.role}
-                  onChange={(e) => void changeMemberRole(member.id, e.target.value as 'viewer' | 'editor')}
-                >
-                  <option value="viewer">只读</option>
-                  <option value="editor">可编辑</option>
-                </select>
-                <button className="inline danger" onClick={() => void removeMember(member.id)}>移除</button>
-              </>
-            ) : member.role !== 'owner' && member.userId && member.userId === myUserId ? (
-              <>
-                <span className="badge gray">{ROLE_LABEL[member.role]}</span>
-                {/* 自退：API 早已支持（非 owner 可删自己），UI 之前只给 owner 渲染移除 */}
-                <button className="inline secondary" onClick={() => void leaveKb(member.id)}>退出</button>
-              </>
-            ) : (
-              <span className="badge gray">{ROLE_LABEL[member.role]}</span>
-            )}
-          </div>
-        ))}
-        {role === 'owner' ? (
-          <>
-            <label>邀请成员（需已注册邮箱）</label>
-            <div className="row">
-              <input
-                placeholder="colleague@example.com"
-                value={memberEmail}
-                onChange={(e) => setMemberEmail(e.target.value)}
-              />
-              <select value={memberRole} onChange={(e) => setMemberRole(e.target.value as 'viewer' | 'editor')}>
-                <option value="viewer">只读</option>
-                <option value="editor">可编辑</option>
-              </select>
-              <button className="inline" onClick={() => void addMember()}>添加</button>
-            </div>
-            <div className="hint">只读成员可检索问答与查看原文；可编辑成员还可上传、删除文档。</div>
-          </>
-        ) : (
-          <div className="hint">成员由知识库所有者管理。</div>
-        )}
-      </div>
+      <MembersPanel kbId={kbId} kbName={kbName} role={role} />
     </div>
   );
 }

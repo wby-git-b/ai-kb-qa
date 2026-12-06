@@ -1,7 +1,8 @@
-import { ConflictError, NotFoundError } from '@ai-kb/core';
+import { ConflictError } from '@ai-kb/core';
 import { requireKbAccess, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
+import { inviteExpiry, invitePath, newInviteToken } from '@/lib/invites';
 import { addMemberSchema, parseJsonBody } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
@@ -47,8 +48,9 @@ export const GET = withRoute(
 );
 
 /**
- * 邀请成员（仅所有者）：按邮箱添加已注册用户，初始角色 viewer/editor。
- * 目标用户不存在按 400（该邮箱未注册），重复添加 409。
+ * 邀请成员（仅所有者），按邮箱：
+ * - 已注册用户 → 直接加为成员（viewer/editor），重复添加 409
+ * - 未注册邮箱 → 生成待接受邀请（token 链接，7 天有效）；重复邀请 = 换新 token 旧链接作废
  */
 export const POST = withRoute(
   'POST /api/kb/:id/members',
@@ -62,7 +64,32 @@ export const POST = withRoute(
 
     const target = await prisma.user.findUnique({ where: { email: body.email } });
     if (!target) {
-      throw new NotFoundError('该邮箱未注册');
+      // 未注册也能邀请：生成（或刷新）邀请链接，对方注册/登录后自助加入
+      const invitation = await prisma.invitation.upsert({
+        where: { knowledgeBaseId_email: { knowledgeBaseId: id, email: body.email } },
+        create: {
+          knowledgeBaseId: id,
+          email: body.email,
+          role: body.role,
+          invitedById: user.userId,
+          token: newInviteToken(),
+          expiresAt: inviteExpiry(),
+        },
+        // 复邀：换新 token + 重置有效期，旧链接立即作废
+        update: { role: body.role, token: newInviteToken(), expiresAt: inviteExpiry(), invitedById: user.userId },
+      });
+      return jsonOk(
+        {
+          type: 'invitation',
+          id: invitation.id,
+          email: invitation.email,
+          role: invitation.role,
+          token: invitation.token,
+          invitePath: invitePath(invitation.token),
+          expiresAt: invitation.expiresAt,
+        },
+        201,
+      );
     }
     if (target.id === kb.ownerId) {
       throw new ConflictError('该用户已是知识库所有者');
@@ -78,8 +105,18 @@ export const POST = withRoute(
     const member = await prisma.kbMember.create({
       data: { knowledgeBaseId: id, userId: target.id, role: body.role },
     });
+    // 直接加成功后清掉该邮箱的遗留邀请，避免待接受列表里挂着已生效的人
+    await prisma.invitation.deleteMany({
+      where: { knowledgeBaseId: id, email: body.email },
+    });
     return jsonOk(
-      { id: member.id, role: member.role, email: target.email, name: target.name },
+      {
+        type: 'member',
+        id: member.id,
+        role: member.role,
+        email: target.email,
+        name: target.name,
+      },
       201,
     );
   },

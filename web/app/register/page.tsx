@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { fieldErrorsOf } from '@/lib/field-errors';
 import { passwordStrength } from '@/lib/password';
@@ -11,7 +11,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  const search = useSearchParams();
+  // 邀请落地页跳转带 ?next=/invite/<token>&email=<受邀邮箱>：注册完回跳、邮箱预填
+  const nextParam = search.get('next');
+  const target = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/kb';
+  const [email, setEmail] = useState(search.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -50,7 +54,7 @@ export default function RegisterPage() {
         setError(Object.keys(map).length > 0 ? '' : (data.error ?? '注册失败'));
         return;
       }
-      router.push('/kb');
+      router.push(target);
       router.refresh();
     } catch {
       // 网络异常：fetch reject 必须收口，否则按钮永久停在提交中

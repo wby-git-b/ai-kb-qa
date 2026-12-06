@@ -17,6 +17,7 @@ model User {
   refreshTokens RefreshToken[]
   knowledgeBases KnowledgeBase[]
   kbMemberships KbMember[]
+  sentInvitations Invitation[]
   conversations Conversation[]
 }
 
@@ -40,6 +41,7 @@ model KnowledgeBase {
   owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   documents   Document[]
   members     KbMember[]
+  invitations Invitation[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -63,6 +65,24 @@ model KbMember {
 
   @@unique([knowledgeBaseId, userId])
   @@index([userId])
+}
+
+/// 待接受的成员邀请：未注册邮箱也能被邀请，凭 token 链接注册/登录后加入。
+/// 接受或撤销即删行；过期由 expiresAt 判定（默认 7 天）
+model Invitation {
+  id              String        @id @default(uuid())
+  token           String        @unique
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  email           String
+  role            KbRole        @default(viewer)
+  invitedById     String
+  invitedBy       User          @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+  expiresAt       DateTime
+
+  @@unique([knowledgeBaseId, email])
+  @@index([email])
 }
 
 enum DocumentStatus {

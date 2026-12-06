@@ -13,7 +13,8 @@ export default function LoginPage() {
   const search = useSearchParams();
   // 落地页「试用演示账号」入口：?demo=1 预填，账号不存在时用户仍可改成自己的
   const isDemo = search.get('demo') === '1';
-  const [email, setEmail] = useState(isDemo ? 'demo@ai.com' : '');
+  // 邀请落地页跳转带 ?email=<受邀邮箱>：预填，减少登录错号
+  const [email, setEmail] = useState(search.get('email') ?? (isDemo ? 'demo@ai.com' : ''));
   const [password, setPassword] = useState(isDemo ? '12345678' : '');
   const [error, setError] = useState('');
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});

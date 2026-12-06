@@ -71,7 +71,7 @@ web/               ← Next.js 全栈
 - **问答偏好**：设置页切换引擎（rag / agentic / pi）与 Top K，修改昵称与密码；偏好随浏览器生效
 - **产品化前端**：落地页、Toast、确认对话框、骨架屏、深色模式、loading / error / 404 全局兜底、路由守卫（middleware）
 - **鉴权**：cookie 会话；access token 短期 + refresh token 轮换，**旧 token 重放即吊销该用户全部会话**，登出立即失效（服务端可吊销）
-- **协作共享**：知识库按成员共享，三级角色——owner（管库/管成员）、editor（改文档）、viewer（检索问答只读）；按邮箱邀请已注册用户，成员可自行退出；非成员访问统一 404 不泄露存在性
+- **协作共享**：知识库按成员共享，三级角色——owner（管库/管成员）、editor（改文档）、viewer（检索问答只读）；按邮箱邀请：已注册用户直接生效，未注册邮箱生成邀请链接（7 天有效、绑定受邀邮箱，注册/登录后自助加入）；成员可自行退出；非成员访问统一 404 不泄露存在性
 - **安全基线**：配置缺失/弱密钥启动即失败；网页抓取做 SSRF 校验（拒绝内网/回环/链路本地/云元数据、逐跳校验重定向、响应体限流）；写请求校验同源；统一错误不泄露内部细节
 - **稳定性**：Redis 缓存与限流 fail-open；SSE 并发闸门；结构化日志 + requestId
 - **会话管理**：删除 / 重命名 / 加载更早消息（游标翻页）；停止生成 / 重新生成 / 复制回答
@@ -206,8 +206,11 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 | GET/POST | `/api/kb/:id/documents` | 文档列表 / 上传（multipart file 或 `url`；editor 及以上；同名替换） |
 | GET/DELETE | `/api/kb/:id/documents/:docId` | 文档详情（含分块）/ 删除（删除需 editor 及以上） |
 | POST | `/api/kb/:id/documents/:docId/retry` | 入库失败重试（凭落库原文重跑，幂等） |
-| GET/POST | `/api/kb/:id/members` | 成员列表 / 邀请成员（邀请仅 owner） |
+| GET/POST | `/api/kb/:id/members` | 成员列表 / 邀请成员（邀请仅 owner；未注册邮箱生成邀请链接） |
 | PATCH/DELETE | `/api/kb/:id/members/:memberId` | 改角色（owner）/ 移除（owner 或本人退出） |
+| GET | `/api/kb/:id/invites` | 待接受邀请列表（仅 owner，含可复制链接） |
+| DELETE | `/api/kb/:id/invites/:inviteId` | 撤销邀请（仅 owner） |
+| GET/POST | `/api/invites/:token` | 邀请预览（公开）/ 接受邀请（需受邀邮箱登录） |
 | GET/POST | `/api/conversations` | 会话列表 / 创建 |
 | GET/DELETE | `/api/conversations/:id` | 会话详情（`?limit=` 取最近消息）/ 删除 |
 | POST | `/api/chat` | **流式问答**（UIMessage Stream，`mode`: `pi`/`agentic`/`rag`） |

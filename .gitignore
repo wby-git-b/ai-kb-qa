@@ -8,8 +8,8 @@ coverage/
 test-results/
 playwright-report/
 
-# 工具生成文件
-AGENTS.md
+# 工具生成文件（web/AGENTS.md 是 next dev 自动生成的规则块；根目录 AGENTS.md 是手写的项目约定，要提交）
+/web/AGENTS.md
 .next/
 web/scripts/walkthrough.mjs
 web/scripts/verify-p2.mjs

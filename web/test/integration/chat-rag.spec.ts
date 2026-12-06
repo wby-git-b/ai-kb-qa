@@ -138,6 +138,8 @@ describe('SSE 流式问答（mock LLM，经典 RAG 引擎）', () => {
     expect(streamText).toContain('data-sources');
     expect(streamText).toContain('报销制度.md');
     expect(streamText).toContain('text-delta');
+    // 引擎标注：流里有 data-engine，落库的是实际引擎
+    expect(streamText).toContain('data-engine');
 
     // 落库：一问一答，助手消息带引用来源
     const messages = await prisma.message.findMany({
@@ -149,6 +151,7 @@ describe('SSE 流式问答（mock LLM，经典 RAG 引擎）', () => {
     expect(messages[0].content).toBe('报销单最晚什么时候提交？');
     expect(messages[1].role).toBe('assistant');
     expect(messages[1].content.length).toBeGreaterThan(0);
+    expect(messages[1].engine).toBe('rag');
     const sources = messages[1].sources as unknown as Array<{ filename: string }>;
     expect(sources.length).toBeGreaterThan(0);
     expect(sources[0].filename).toBe('报销制度.md');

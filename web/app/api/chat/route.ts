@@ -155,6 +155,15 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
       const streamStarted = Date.now();
       // 实际生效的引擎（pi 失败回退后按落地路径计）
       let engine: 'pi' | 'agentic' | 'rag' = 'rag';
+      // 引擎标注：承诺作答的分支打点（流里给实时 UI，落库给历史回显）
+      let engineMarked = false;
+      const markEngine = (e: 'pi' | 'agentic' | 'rag') => {
+        engine = e;
+        if (!engineMarked) {
+          engineMarked = true;
+          writer.write({ type: 'data-engine', id: `engine-${userMessage.id}`, data: { engine: e } });
+        }
+      };
       try {
         // —— 引用收集器：三种引擎统一去重 + 全局编号【n】——
         const collector = new SourceRefCollector();
@@ -166,7 +175,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
         const persistOnce = async (text: string, sources: SourceRef[]) => {
           if (persisted || !text.trim()) return;
           persisted = true;
-          await persistAnswer(conversation.id, question, text, sources);
+          await persistAnswer(conversation.id, question, text, sources, engine);
         };
         const persistPartial = async () => {
           try {
@@ -195,6 +204,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
                 accumulated += delta;
                 if (!emitted) {
                   emitted = true;
+                  markEngine('pi');
                   writer.write({ type: 'text-start', id: textPartId });
                 }
                 writer.write({ type: 'text-delta', id: textPartId, delta });
@@ -215,8 +225,8 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
                 data: sources,
               });
             }
+            markEngine('pi'); // 无吐字直出的兜底（上面已标过则幂等）
             await persistOnce(result.text, sources);
-            engine = 'pi';
             engineDone = true;
           } catch (err) {
             // 已吐字说明回答进行中被中断（停止生成/断线/上游故障）：保底落库部分回答
@@ -233,7 +243,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
 
         if (!engineDone && useAgentic) {
           // ===== agentic：模型自主检索（可多次、带过滤条件）=====
-          engine = 'agentic';
+          markEngine('agentic');
           // 单轮工具结果预算：多次检索累计限长，防止上下文被撑爆
           const budget = new ToolResultBudget();
           const searchTool = tool({
@@ -317,6 +327,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
           }
         } else if (!engineDone) {
           // ===== 经典 RAG：预检索 → 拼 Prompt → 流式生成（Mock 模型走此路）=====
+          markEngine('rag');
           // 多轮追问含指代（"那第二种呢？"）：先改写成独立问题再检索，否则召回靠运气
           const query = await rewriteForRetrieval(question, history);
           const retrieved = await retrieve(user.userId, query, {
@@ -419,6 +430,7 @@ async function persistAnswer(
   question: string,
   text: string,
   sources: SourceRef[],
+  engine?: string,
 ) {
   if (!text) return;
   await prisma.message.create({
@@ -427,6 +439,8 @@ async function persistAnswer(
       role: 'assistant',
       content: text,
       sources: sources as object[],
+      // 实际干活的引擎（pi 失败会降级，落库的是最终落地路径）
+      engine: engine ?? null,
     },
   });
   const conversation = await prisma.conversation.findUnique({

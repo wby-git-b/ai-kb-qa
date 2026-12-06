@@ -69,9 +69,16 @@ export const updateMeSchema = z
     name: z.string().trim().max(50, '昵称最长 50 字').optional(),
     currentPassword: z.string().min(1).max(128).optional(),
     newPassword: z.string().min(8, '新密码至少 8 位').max(128, '新密码最长 128 位').optional(),
+    prefs: z
+      .object({
+        mode: z.enum(['auto', 'rag', 'agentic', 'pi'], { message: '引擎必须是 auto/rag/agentic/pi' }).optional(),
+        topK: z.number().int('Top K 必须是整数').min(1, 'Top K 最小 1').max(20, 'Top K 最大 20').optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-  .refine((v) => v.name !== undefined || v.newPassword !== undefined, {
+  .refine((v) => v.name !== undefined || v.newPassword !== undefined || v.prefs !== undefined, {
     message: '没有需要更新的字段',
   })
   .refine((v) => !v.newPassword || v.currentPassword, {

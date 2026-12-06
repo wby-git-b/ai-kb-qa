@@ -12,6 +12,8 @@ model User {
   email         String         @unique
   passwordHash  String
   name          String?
+  // 问答偏好（mode/topK）：落库跨设备生效，localStorage 只作离线缓存
+  prefs         Json?
   createdAt     DateTime       @default(now())
   // Web 版用 cookie 会话；此表保留以兼容 NestJS 版（双版本共用一个本地库）
   refreshTokens RefreshToken[]
@@ -211,6 +213,8 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   role           MessageRole
   content        String       @db.Text
+  // 实际回答引擎（pi 失败会降级，落库的是真正干活的那个）
+  engine         String?
   // 引用来源 [{chunkId, documentId, filename, score, snippet, startOffset, endOffset}]
   sources        Json?
   createdAt      DateTime     @default(now())

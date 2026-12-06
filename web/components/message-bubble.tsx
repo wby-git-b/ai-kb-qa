@@ -12,6 +12,8 @@ export interface BubbleData {
   streaming?: boolean;
   /** agent 工具调用次数（>0 显示"已检索知识库 ×N"） */
   toolCount?: number;
+  /** 实际回答引擎（pi 失败会降级，标注的是真正干活的那个） */
+  engine?: string | null;
   /** 已格式化的时间文本 */
   time?: string | null;
   onCopy: (text: string) => void;
@@ -22,7 +24,7 @@ export interface BubbleData {
  * 避免复制/引用来源/时间戳在两条渲染路径里各写一套后漂移。
  */
 export function MessageBubble({ data, kbId }: { data: BubbleData; kbId: string | null }) {
-  const { role, content, sources, streaming, toolCount, time, onCopy } = data;
+  const { role, content, sources, streaming, toolCount, engine, time, onCopy } = data;
   return (
     <div className={`msg ${role}`}>
       {role === 'assistant' && (toolCount ?? 0) > 0 && (
@@ -42,6 +44,7 @@ export function MessageBubble({ data, kbId }: { data: BubbleData; kbId: string |
             复制
           </button>
           <SourceLine sources={sources ?? []} kbId={kbId} />
+          {engine && <span className="badge gray">{engine} 引擎</span>}
           {time && <span className="msg-time">{time}</span>}
         </div>
       )}

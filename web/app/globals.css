@@ -127,6 +127,11 @@ button.inline { margin: 0; width: auto; padding: 4px 12px; font-size: 13px; }
 .ask-row { display: flex; gap: 8px; padding: 4px 0 0; }
 .ask-row textarea { flex: 1; resize: none; height: 46px; }
 .ask-row button { margin: 0; padding: 8px 22px; }
+/* 聊天页就地切换引擎/TopK：紧凑控制条 */
+.ask-prefs { display: flex; align-items: center; gap: 8px; padding: 2px; }
+.ask-prefs label { margin: 0; font-size: 12px; }
+.ask-prefs select { width: auto; padding: 3px 6px; font-size: 12px; }
+.ask-prefs .hint { margin: 0 0 0 auto; }
 .cursor { display: inline-block; width: 2px; height: 1em; background: var(--accent); animation: blink 1s infinite; vertical-align: text-bottom; }
 @keyframes blink { 50% { opacity: 0; } }
 

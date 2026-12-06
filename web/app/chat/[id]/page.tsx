@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '@/lib/clipboard';
 import { api, isUnauthorized } from '@/lib/client';
 import { formatTime } from '@/lib/format';
-import { loadChatPrefs } from '@/lib/prefs';
+import { loadChatPrefs, saveChatPrefs, type ChatPrefs } from '@/lib/prefs';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
 import { MessageBubble } from '@/components/message-bubble';
 import { SourceDrawer, type CiteTarget } from '@/components/source-drawer';
@@ -19,6 +19,7 @@ interface ConversationMessage {
   role: 'user' | 'assistant';
   content: string;
   sources: SourceRef[] | null;
+  engine: string | null;
   createdAt: string;
 }
 
@@ -33,7 +34,7 @@ interface ConversationDetail {
 const DEFAULT_TITLE = '新会话';
 const PAGE_SIZE = 50;
 
-/** 把 DB 消息映射为 UIMessage（含 data-sources part） */
+/** 把 DB 消息映射为 UIMessage（含 data-sources / data-engine part） */
 function toUiMessages(messages: ConversationMessage[]): ChatUIMessage[] {
   return messages.map((m) => ({
     id: m.id,
@@ -42,6 +43,9 @@ function toUiMessages(messages: ConversationMessage[]): ChatUIMessage[] {
       { type: 'text', text: m.content },
       ...(m.sources?.length
         ? [{ type: 'data-sources' as const, id: `src-${m.id}`, data: m.sources }]
+        : []),
+      ...(m.engine
+        ? [{ type: 'data-engine' as const, id: `eng-${m.id}`, data: { engine: m.engine } }]
         : []),
     ],
   }));
@@ -52,6 +56,13 @@ function messageSources(message: ChatUIMessage): SourceRef[] {
     if (part.type === 'data-sources') return part.data;
   }
   return [];
+}
+
+function messageEngine(message: ChatUIMessage): string | null {
+  for (const part of message.parts ?? []) {
+    if (part.type === 'data-engine') return part.data.engine;
+  }
+  return null;
 }
 
 function messageText(message: ChatUIMessage): string {
@@ -156,17 +167,46 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
     [older, conversation.messages],
   );
 
-  const transport = useMemo(() => {
-    const prefs = loadChatPrefs();
-    return new DefaultChatTransport({
-      api: '/api/chat',
-      body: {
-        conversationId: conversation.id,
-        mode: prefs.mode === 'auto' ? undefined : prefs.mode,
-        topK: prefs.topK,
-      },
-    });
-  }, [conversation.id]);
+  // 问答偏好：权威在服务端（User.prefs 跨设备生效），localStorage 只是缓存/未登录兜底
+  const [prefs, setPrefs] = useState<ChatPrefs>(() => loadChatPrefs());
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  useEffect(() => {
+    api<{ prefs: ChatPrefs }>('/auth/me')
+      .then((me) => {
+        setPrefs(me.prefs);
+        saveChatPrefs(me.prefs);
+      })
+      .catch(() => {
+        /* 未登录/失败：沿用本地缓存 */
+      });
+  }, []);
+
+  /** 就地切换：本地缓存先行，服务端异步落库（换设备不丢） */
+  function updatePrefs(next: ChatPrefs) {
+    setPrefs(next);
+    saveChatPrefs(next);
+    void api('/auth/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefs: next }),
+    }).catch(() => undefined);
+  }
+
+  // per-call body 带偏好：切换对下一条消息立即生效（transport body 与调用 body 合并）
+  const requestBody = () => {
+    const p = prefsRef.current;
+    return { mode: p.mode === 'auto' ? undefined : p.mode, topK: p.topK };
+  };
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        body: { conversationId: conversation.id },
+      }),
+    [conversation.id],
+  );
 
   const { messages, sendMessage, status, error, stop, regenerate } = useChat<ChatUIMessage>({
     id: conversation.id,
@@ -215,7 +255,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
     if (!text || busy) return;
     // 与服务端 persistAnswer 保持一致：首次提问用问题前缀命名
     if (title === DEFAULT_TITLE) setTitle(text.slice(0, 30));
-    sendMessage({ text });
+    sendMessage({ text }, { body: requestBody() });
     setInput('');
   }
 
@@ -238,6 +278,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
         sources: messageSources(message),
         streaming,
         toolCount: (message.parts ?? []).filter((p) => p.type.startsWith('tool-')).length,
+        engine: messageEngine(message),
         time: timeMap[message.id] ? formatTime(timeMap[message.id]) : null,
         onCopy: copyText,
       }}
@@ -258,7 +299,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
             messages.length > 0 && (
               <button
                 className="inline secondary"
-                onClick={() => void regenerate()}
+                onClick={() => void regenerate({ body: requestBody() })}
                 title="重新生成最后一条回答"
               >
                 重新生成
@@ -287,6 +328,7 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
               role: m.role,
               content: m.content,
               sources: m.sources,
+              engine: m.engine,
               time: formatTime(m.createdAt),
               onCopy: copyText,
             }}
@@ -313,11 +355,39 @@ function ChatView({ conversation }: { conversation: ConversationDetail }) {
           出错：{error.message}
           {/* 错误态的"重试"= 重新生成：流已结束，resumeStream 只会收到 204 假装没反应。
               断线续传由 useChat 的 resume 自动完成，不需要用户手动点。 */}
-          <button className="inline secondary" style={{ marginLeft: 10 }} onClick={() => void regenerate()}>
+          <button className="inline secondary" style={{ marginLeft: 10 }} onClick={() => void regenerate({ body: requestBody() })}>
             重新生成
           </button>
         </div>
       )}
+
+      {/* 就地切换引擎/TopK：对下一条消息生效，回答标注实际引擎 */}
+      <div className="ask-prefs">
+        <label htmlFor="chat-mode">引擎</label>
+        <select
+          id="chat-mode"
+          value={prefs.mode}
+          onChange={(e) => updatePrefs({ ...prefs, mode: e.target.value as ChatPrefs['mode'] })}
+        >
+          <option value="auto">自动</option>
+          <option value="rag">rag</option>
+          <option value="agentic">agentic</option>
+          <option value="pi">pi</option>
+        </select>
+        <label htmlFor="chat-topk">Top K</label>
+        <select
+          id="chat-topk"
+          value={prefs.topK}
+          onChange={(e) => updatePrefs({ ...prefs, topK: Number(e.target.value) })}
+        >
+          {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <span className="hint">对下一条消息生效</span>
+      </div>
 
       <div className="ask-row">
         <textarea

@@ -199,3 +199,36 @@ describe('改密码会话吊销', () => {
     expect(profile.email).toBe(user.email);
   });
 });
+
+describe('问答偏好落库', () => {
+  it('PATCH 偏好 → GET 返回，部分更新保留其余字段', async () => {
+    const user = await registerUser(register, { email: 'prefs@test.local' });
+
+    // 初始默认
+    let profile = await expectJson<{ prefs: { mode: string; topK: number } }>(
+      me,
+      'GET',
+      '/api/auth/me',
+      200,
+    );
+    expect(profile.prefs).toEqual({ mode: 'auto', topK: 5 });
+
+    // 全量设置
+    await expectJson(meRoute.PATCH, 'PATCH', '/api/auth/me', 200, {
+      body: { prefs: { mode: 'pi', topK: 8 } },
+    });
+    profile = await expectJson(me, 'GET', '/api/auth/me', 200);
+    expect(profile.prefs).toEqual({ mode: 'pi', topK: 8 });
+
+    // 部分更新：只改 topK，mode 保留
+    await expectJson(meRoute.PATCH, 'PATCH', '/api/auth/me', 200, {
+      body: { prefs: { topK: 3 } },
+    });
+    profile = await expectJson(me, 'GET', '/api/auth/me', 200);
+    expect(profile.prefs).toEqual({ mode: 'pi', topK: 3 });
+
+    // 落库形态：User.prefs JSON
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(row.prefs).toEqual({ mode: 'pi', topK: 3 });
+  });
+});

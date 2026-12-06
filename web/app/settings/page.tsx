@@ -12,6 +12,7 @@ interface Me {
   id: string;
   email: string;
   name: string | null;
+  prefs?: ChatPrefs;
 }
 
 const DEFAULT_PREFS: ChatPrefs = { mode: 'auto', topK: 5 };
@@ -31,19 +32,30 @@ export default function SettingsPage() {
       .then((user) => {
         setMe(user);
         setName(user.name ?? '');
+        // 偏好权威在服务端；未落库的老账号回落 localStorage
+        setPrefs(user.prefs ?? loadChatPrefs());
       })
       .catch((err: Error) => {
         if (isUnauthorized(err)) router.push('/login');
         else toast('err', err.message);
       });
-    setPrefs(loadChatPrefs());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function updatePrefs(next: ChatPrefs) {
+  /** 偏好落库：服务端权威（跨设备），localStorage 作缓存 */
+  async function updatePrefs(next: ChatPrefs) {
     setPrefs(next);
     saveChatPrefs(next);
-    toast('ok', '问答偏好已保存');
+    try {
+      await api('/auth/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefs: next }),
+      });
+      toast('ok', '问答偏好已保存（跨设备生效）');
+    } catch (err) {
+      toast('err', (err as Error).message);
+    }
   }
 
   async function saveProfile() {
@@ -115,7 +127,7 @@ export default function SettingsPage() {
         <select
           id="set-mode"
           value={prefs.mode}
-          onChange={(e) => updatePrefs({ ...prefs, mode: e.target.value as ChatPrefs['mode'] })}
+          onChange={(e) => void updatePrefs({ ...prefs, mode: e.target.value as ChatPrefs['mode'] })}
         >
           <option value="auto">自动（优先 agent 引擎）</option>
           <option value="rag">rag — 经典预检索</option>
@@ -134,7 +146,7 @@ export default function SettingsPage() {
             min={1}
             max={20}
             value={prefs.topK}
-            onChange={(e) => updatePrefs({ ...prefs, topK: Number(e.target.value) })}
+            onChange={(e) => void updatePrefs({ ...prefs, topK: Number(e.target.value) })}
           />
           <span className="range-val">{prefs.topK}</span>
         </div>

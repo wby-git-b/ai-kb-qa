@@ -1,7 +1,8 @@
 import { AppError } from '@ai-kb/core';
 import { describe, expect, it } from 'vitest';
 import { fieldErrorsOf } from '../lib/field-errors';
-import { parseJsonBody, registerSchema } from '../lib/validation';
+import { DEFAULT_PREFS, normalizePrefs } from '../lib/prefs';
+import { parseJsonBody, registerSchema, updateMeSchema } from '../lib/validation';
 
 function jsonReq(body: unknown): Request {
   return new Request('http://localhost/api/test', {
@@ -81,5 +82,28 @@ describe('fieldErrorsOf', () => {
     expect(fieldErrorsOf(undefined)).toEqual({});
     expect(fieldErrorsOf(null)).toEqual({});
     expect(fieldErrorsOf({ fields: 'nope' })).toEqual({});
+  });
+});
+
+describe('问答偏好', () => {
+  it('updateMeSchema 只带 prefs 也算有更新，非法 mode 被拒', async () => {
+    const ok = await parseJsonBody(
+      jsonReq({ prefs: { mode: 'pi', topK: 8 } }),
+      updateMeSchema,
+    );
+    expect(ok.prefs).toEqual({ mode: 'pi', topK: 8 });
+
+    const err = await parseJsonBody(
+      jsonReq({ prefs: { mode: 'gpt' } }),
+      updateMeSchema,
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ message: '引擎必须是 auto/rag/agentic/pi' });
+  });
+
+  it('normalizePrefs 收敛脏数据为合法偏好', () => {
+    expect(normalizePrefs(null)).toEqual(DEFAULT_PREFS);
+    expect(normalizePrefs({ mode: 'pi', topK: 8 })).toEqual({ mode: 'pi', topK: 8 });
+    expect(normalizePrefs({ mode: 'nope', topK: 999 })).toEqual(DEFAULT_PREFS);
+    expect(normalizePrefs({ topK: 3 })).toEqual({ mode: 'auto', topK: 3 });
   });
 });

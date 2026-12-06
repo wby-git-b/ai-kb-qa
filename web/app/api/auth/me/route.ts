@@ -5,6 +5,7 @@ import { hashRefreshToken } from '@/lib/auth/session';
 import { prisma } from '@/lib/db';
 import { assertSameOrigin, jsonOk, withRoute } from '@/lib/http';
 import { hashPassword, verifyPassword } from '@/lib/password';
+import { normalizePrefs } from '@/lib/prefs';
 import { parseJsonBody, updateMeSchema } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,12 @@ export const GET = withRoute('GET /api/auth/me', async () => {
   const session = await requireUser();
   const user = await prisma.user.findUnique({ where: { id: session.userId } });
   if (!user) throw new UnauthorizedError('用户不存在');
-  return jsonOk({ id: user.id, email: user.email, name: user.name });
+  return jsonOk({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    prefs: normalizePrefs(user.prefs),
+  });
 });
 
 /** 更新昵称 / 修改密码（改密码需校验当前密码，并吊销其余全部会话） */
@@ -25,8 +31,12 @@ export const PATCH = withRoute('PATCH /api/auth/me', async (_meta, req: Request)
   const user = await prisma.user.findUnique({ where: { id: session.userId } });
   if (!user) throw new UnauthorizedError('用户不存在');
 
-  const data: { name?: string | null; passwordHash?: string } = {};
+  const data: { name?: string | null; passwordHash?: string; prefs?: object } = {};
   if (body.name !== undefined) data.name = body.name || null;
+  // 偏好部分更新：与库里已有的合并，不整包覆盖丢字段
+  if (body.prefs !== undefined) {
+    data.prefs = { ...normalizePrefs(user.prefs), ...body.prefs };
+  }
 
   if (body.newPassword) {
     const ok = await verifyPassword(body.currentPassword ?? '', user.passwordHash);
@@ -53,5 +63,10 @@ export const PATCH = withRoute('PATCH /api/auth/me', async (_meta, req: Request)
     });
   }
 
-  return jsonOk({ id: updated.id, email: updated.email, name: updated.name });
+  return jsonOk({
+    id: updated.id,
+    email: updated.email,
+    name: updated.name,
+    prefs: normalizePrefs(updated.prefs),
+  });
 });

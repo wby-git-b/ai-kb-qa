@@ -27,6 +27,7 @@ import { acquireConcurrent, enforceNamed } from '@/lib/ratelimit';
 import { runPiAgent } from '@/lib/pi/agent';
 import { rewriteForRetrieval } from '@/lib/rag/query';
 import { retrieve, type RetrieveFilters } from '@/lib/rag/retriever';
+import { paramInvalidError } from '@/lib/validation';
 import type { ChatUIMessage, SourceRef } from '@/lib/types';
 
 export const maxDuration = 120;
@@ -65,12 +66,7 @@ export const POST = withRoute('POST /api/chat', async (_meta, req: Request) => {
   const raw = (await req.json().catch(() => null)) as unknown;
   const parsed = chatBodySchema.safeParse(raw);
   if (!parsed.success) {
-    throw new BadRequestError('请求参数有误', 'param_invalid', {
-      fields: parsed.error.issues.map((i) => ({
-        path: i.path.join('.'),
-        message: i.message,
-      })),
-    });
+    throw paramInvalidError(parsed.error);
   }
   const body = parsed.data;
 

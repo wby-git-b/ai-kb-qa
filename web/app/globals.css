@@ -56,6 +56,8 @@ button.inline { margin: 0; width: auto; padding: 4px 12px; font-size: 13px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .status { font-size: 13px; margin-top: 8px; min-height: 18px; }
 .ok { color: var(--ok); } .err { color: var(--err); }
+/* 字段级校验错误：紧贴输入框下方，比整表单一条红字可定位得多 */
+.field-err { font-size: 12px; color: var(--err); margin-top: 4px; }
 .badge {
   display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent);

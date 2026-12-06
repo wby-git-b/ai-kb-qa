@@ -3,6 +3,10 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import { fieldErrorsOf } from '@/lib/field-errors';
+
+// 与 lib/validation 的 loginSchema 同规则——只做即时反馈，服务端校验才是事实源
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,17 +16,30 @@ export default function LoginPage() {
   const [email, setEmail] = useState(isDemo ? 'demo@ai.com' : '');
   const [password, setPassword] = useState(isDemo ? '12345678' : '');
   const [error, setError] = useState('');
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   // 路由守卫带来的 ?next= 回跳；只接受站内相对路径，防开放重定向
   const nextParam = search.get('next');
   const target = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/kb';
 
+  function clearField(field: string) {
+    setFieldErr((m) => (m[field] ? { ...m, [field]: '' } : m));
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
+      // 本地先校验：打错邮箱不必等一个网络来回才知道
+      const local: Record<string, string> = {};
+      if (!EMAIL_RE.test(email.trim())) local.email = '邮箱格式不正确';
+      if (!password) local.password = '密码必填';
+      if (Object.keys(local).length > 0) {
+        setFieldErr(local);
+        return;
+      }
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -30,7 +47,10 @@ export default function LoginPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? '登录失败');
+        // 字段级错误就地展示；没有字段信息才退回整表单报错（如"该邮箱未注册"）
+        const map = fieldErrorsOf(data.details);
+        setFieldErr(map);
+        setError(Object.keys(map).length > 0 ? '' : (data.error ?? '登录失败'));
         return;
       }
       router.push(target);
@@ -45,7 +65,8 @@ export default function LoginPage() {
 
   return (
     <div className="wrap" style={{ maxWidth: 420 }}>
-      <form className="card" onSubmit={submit}>
+      {/* noValidate：报错文案统一由下方字段提示给，不依赖原生气泡 */}
+      <form className="card" onSubmit={submit} noValidate>
         <h2>登录</h2>
         <label htmlFor="email">邮箱</label>
         <input
@@ -54,16 +75,36 @@ export default function LoginPage() {
           autoComplete="username"
           placeholder="you@example.com"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            clearField('email');
+          }}
+          aria-invalid={fieldErr.email ? true : undefined}
+          aria-describedby={fieldErr.email ? 'email-err' : undefined}
         />
+        {fieldErr.email && (
+          <div className="field-err" id="email-err" role="alert">
+            {fieldErr.email}
+          </div>
+        )}
         <label htmlFor="password">密码</label>
         <input
           id="password"
           type="password"
           autoComplete="current-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            clearField('password');
+          }}
+          aria-invalid={fieldErr.password ? true : undefined}
+          aria-describedby={fieldErr.password ? 'password-err' : undefined}
         />
+        {fieldErr.password && (
+          <div className="field-err" id="password-err" role="alert">
+            {fieldErr.password}
+          </div>
+        )}
         <button disabled={busy}>{busy ? '登录中…' : '登录'}</button>
         {error && <div className="status err">{error}</div>}
         {isDemo && (

@@ -90,6 +90,19 @@ export const retrieveSchema = z
   })
   .strict();
 
+/**
+ * 校验失败的统一错误：顶层 message 直接用第一个字段的具体提示
+ * （如"邮箱格式不正确"），不给调用方甩"请求参数有误"式的黑盒；
+ * details.fields 保留全部字段级问题供表单就地渲染。
+ */
+export function paramInvalidError(error: z.ZodError): BadRequestError {
+  const fields = error.issues.map((i) => ({
+    path: i.path.join('.'),
+    message: i.message,
+  }));
+  return new BadRequestError(fields[0]?.message ?? '请求参数有误', 'param_invalid', { fields });
+}
+
 /** 解析并校验请求体；失败抛 400（错误码 param_invalid，details 带字段级问题） */
 export async function parseJsonBody<S extends z.ZodType>(
   req: Request,
@@ -103,12 +116,7 @@ export async function parseJsonBody<S extends z.ZodType>(
   }
   const result = schema.safeParse(raw);
   if (!result.success) {
-    throw new BadRequestError('请求参数有误', 'param_invalid', {
-      fields: result.error.issues.map((i) => ({
-        path: i.path.join('.'),
-        message: i.message,
-      })),
-    });
+    throw paramInvalidError(result.error);
   }
   return result.data;
 }

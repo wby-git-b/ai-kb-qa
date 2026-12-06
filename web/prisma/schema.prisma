@@ -19,6 +19,7 @@ model User {
   kbMemberships KbMember[]
   sentInvitations Invitation[]
   activities    Activity[]
+  apiKeys       ApiKey[]
   conversations Conversation[]
 }
 
@@ -30,6 +31,22 @@ model RefreshToken {
   revokedAt DateTime?
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// 程序化访问凭证（Authorization: Bearer ak_...）：
+/// 明文仅创建时返回一次，落库只存 sha256；撤销置 revokedAt 即失效
+model ApiKey {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([userId])
 }

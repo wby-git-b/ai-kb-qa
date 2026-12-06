@@ -1,6 +1,7 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '@ai-kb/core';
+import { hashApiKey, looksLikeApiKey } from '../api-keys';
 import { prisma } from '../db';
 import { getEnv } from '../env';
 import {
@@ -97,16 +98,55 @@ export async function clearAuthCookies(): Promise<void> {
   jar.delete({ name: REFRESH_COOKIE, path: REFRESH_PATH });
 }
 
-/** 从 access cookie 解析当前用户；未登录/过期返回 null（客户端会自动刷新重试） */
-export async function getSessionUser(): Promise<SessionUser | null> {
+/** 仅从 access cookie 解析当前用户；未登录/过期返回 null（客户端会自动刷新重试） */
+async function verifyCookieUser(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(ACCESS_COOKIE)?.value;
   if (!token) return null;
   return verifyAccessToken(sessionConfig(), token);
 }
 
+/**
+ * Bearer API Key 旁路（程序化访问）：Authorization: Bearer ak_...
+ * - 没带 Bearer → undefined，回落 cookie 会话
+ * - 带了但无效/已撤销 → null，直接 401（不静默回落，避免误用旧 key 还"莫名成功"）
+ */
+async function userFromApiKey(): Promise<SessionUser | null | undefined> {
+  const raw = (await headers()).get('authorization') ?? '';
+  const match = /^Bearer\s+(\S+)$/i.exec(raw);
+  if (!match) return undefined;
+  const key = match[1];
+  if (!looksLikeApiKey(key)) return null;
+
+  const row = await prisma.apiKey.findUnique({ where: { keyHash: hashApiKey(key) } });
+  if (!row || row.revokedAt) return null;
+  const user = await prisma.user.findUnique({ where: { id: row.userId } });
+  if (!user) return null;
+  // 最近使用时间：审计/清理依据，失败不影响鉴权
+  void prisma.apiKey
+    .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
+    .catch(() => undefined);
+  return { userId: user.id, email: user.email };
+}
+
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const viaKey = await userFromApiKey();
+  if (viaKey !== undefined) return viaKey;
+  return verifyCookieUser();
+}
+
 export async function requireUser(): Promise<SessionUser> {
   const user = await getSessionUser();
+  if (!user) throw new UnauthorizedError();
+  return user;
+}
+
+/**
+ * 仅 cookie 会话可调用：API Key 管理等敏感接口用——
+ * 禁止"key 生 key"，凭证的创建/撤销必须走浏览器会话。
+ */
+export async function requireSessionUser(): Promise<SessionUser> {
+  const user = await verifyCookieUser();
   if (!user) throw new UnauthorizedError();
   return user;
 }

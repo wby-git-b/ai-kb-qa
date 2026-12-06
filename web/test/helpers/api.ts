@@ -4,7 +4,7 @@
  */
 import { vi } from 'vitest';
 import { prisma } from '@/lib/db';
-import { cookieJar } from './next-headers-mock';
+import { cookieJar, requestHeaders } from './next-headers-mock';
 import { flushTestRedis, truncateTestDatabase } from './test-db';
 
 export const ORIGIN = 'http://localhost:3100';
@@ -44,6 +44,9 @@ export async function call(
   routeParams?: Record<string, string>,
 ): Promise<Response> {
   const req = buildRequest(method, path, init);
+  // 把请求头同步给 next/headers mock：route 内 headers() 能看到 Authorization 等
+  requestHeaders.clear();
+  req.headers.forEach((value, name) => requestHeaders.set(name, value));
   const fn = handler as unknown as (
     req: Request,
     ctx?: { params: Promise<Record<string, string>> },
@@ -101,6 +104,7 @@ export async function registerUser(
 /** 每个用例前重置：清库 + 清 Redis + 清 cookie jar */
 export async function resetState(): Promise<void> {
   cookieJar.clear();
+  requestHeaders.clear();
   await truncateTestDatabase();
   await flushTestRedis();
 }

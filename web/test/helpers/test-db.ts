@@ -48,7 +48,7 @@ export async function truncateTestDatabase(): Promise<void> {
   const prisma = new PrismaClient({ datasourceUrl: TEST_DATABASE_URL });
   try {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Message", "Conversation", "Chunk", "Document", "Invitation", "Activity", "KnowledgeBase", "RefreshToken", "User" CASCADE',
+      'TRUNCATE TABLE "Message", "Conversation", "Chunk", "Document", "Invitation", "Activity", "ApiKey", "KnowledgeBase", "RefreshToken", "User" CASCADE',
     );
   } finally {
     await prisma.$disconnect();

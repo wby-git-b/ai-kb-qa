@@ -78,6 +78,13 @@ export const updateMeSchema = z
     message: '修改密码需要提供当前密码',
   });
 
+/** 创建 API Key：名称仅展示用，帮用户在列表里分辨 */
+export const createApiKeySchema = z
+  .object({
+    name: z.string().trim().min(1, '名称必填').max(50, '名称最长 50 字'),
+  })
+  .strict();
+
 /** 检索测试台：显式传参覆盖默认 topK / 分数阈值 */
 export const retrieveSchema = z
   .object({

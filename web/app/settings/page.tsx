@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, isUnauthorized } from '@/lib/client';
 import { passwordStrength } from '@/lib/password';
 import { loadChatPrefs, saveChatPrefs, type ChatPrefs } from '@/lib/prefs';
+import ApiKeysCard from '@/components/api-keys-card';
 import { useToast } from '@/components/toast';
 
 interface Me {
@@ -139,6 +140,8 @@ export default function SettingsPage() {
         </div>
         <div className="hint">每次提问注入的资料块数量，越大越全但更慢、更占上下文。</div>
       </div>
+
+      <ApiKeysCard />
 
       <div className="card">
         <h2>修改密码</h2>

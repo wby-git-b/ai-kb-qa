@@ -56,6 +56,18 @@ export async function cookies() {
   };
 }
 
+/** 请求头 jar：call() 会把 Request 的头同步进来，headers() 回显（Bearer 鉴权测试用） */
+const hdrs = new Map<string, string>();
+
+export const requestHeaders = {
+  clear(): void {
+    hdrs.clear();
+  },
+  set(name: string, value: string): void {
+    hdrs.set(name.toLowerCase(), value);
+  },
+};
+
 export async function headers(): Promise<Headers> {
-  return new Headers();
+  return new Headers(Object.fromEntries(hdrs));
 }

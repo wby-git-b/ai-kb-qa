@@ -178,6 +178,7 @@ npm run mcp:smoke --workspace web   # MCP 冒烟
 | 工具 | 作用 |
 |---|---|
 | `whoami` | 回显绑定的用户与知识库范围（接入后先自检） |
+| `ask` | **带引用的问答**（完整 RAG：检索 → 生成），answer 中【n】对应 sources 第 n 项 |
 | `search_knowledge` | 语义检索资料片段（支持文件名/日期过滤），带分数与偏移量 |
 | `list_documents` | 列出知识库文档（文件名、分块数、入库时间） |
 | `read_document` | 按文档 ID 读原文（可指定偏移区间） |

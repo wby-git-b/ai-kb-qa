@@ -1,6 +1,6 @@
 /**
  * 知识库 MCP Server —— 把 RAG 检索能力以标准 MCP 协议对外（能力外溢）。
- * 工具：whoami（身份自检）/ search_knowledge（检索）/ list_documents（列文档）/ read_document（读原文）。
+ * 工具：whoami（身份自检）/ ask（带引用问答）/ search_knowledge（检索）/ list_documents（列文档）/ read_document（读原文）。
  *
  * 运行（stdio，供 pi / Cursor / Claude Desktop 等 MCP client 挂载）：
  *   KB_USER_EMAIL=you@example.com npx tsx mcp/server.ts
@@ -20,6 +20,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/db';
 import { documentScopeWhere } from '../lib/kb-scope';
+import { answerQuestion } from '../lib/rag/answer';
 import { retrieve, type RetrieveFilters } from '../lib/rag/retriever';
 
 interface ServerScope {
@@ -71,6 +72,26 @@ export function createKbMcpServer(scope: ServerScope): McpServer {
         },
       ],
     }),
+  );
+
+  server.registerTool(
+    'ask',
+    {
+      description:
+        '对知识库提问，返回带引用编号的完整回答（RAG：检索 → 生成）。' +
+        'answer 正文中的【n】对应 sources 数组第 n 项（含文件名/偏移量/片段），可据此回原文核对。',
+      inputSchema: {
+        question: z.string().describe('要提问的问题'),
+        topK: z.number().int().min(1).max(20).optional().describe('检索条数，默认 4'),
+      },
+    },
+    async (args: { question: string; topK?: number }) => {
+      const result = await answerQuestion(scope.userId, args.question, {
+        knowledgeBaseId: scope.knowledgeBaseId,
+        topK: args.topK,
+      });
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+    },
   );
 
   server.registerTool(

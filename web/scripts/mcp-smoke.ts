@@ -37,6 +37,13 @@ async function main() {
   });
   console.log('search_knowledge →', JSON.stringify(search.content).slice(0, 200));
 
+  // 带引用问答：answer 里的【n】应能对上 sources
+  const ask = await client.callTool({
+    name: 'ask',
+    arguments: { question: '报销单最晚什么时候提交？' },
+  });
+  console.log('ask →', JSON.stringify(ask.content).slice(0, 200));
+
   const list = await client.callTool({ name: 'list_documents', arguments: {} });
   console.log('list_documents →', JSON.stringify(list.content).slice(0, 200));
 
